@@ -565,11 +565,8 @@ fn build_web_push_builder(
     let auth_bytes = URL_SAFE_NO_PAD
         .decode(auth)
         .map_err(PushSubscriptionError::AuthBase64)?;
-    if auth_bytes.len() != 16 {
-        return Err(PushSubscriptionError::AuthLength(auth_bytes.len()));
-    }
-    let mut ua_auth = Auth::default();
-    ua_auth.copy_from_slice(&auth_bytes);
+    let ua_auth = Auth::try_from(auth_bytes.as_slice())
+        .map_err(|_| PushSubscriptionError::AuthLength(auth_bytes.len()))?;
 
     let endpoint: Uri = endpoint.parse().map_err(PushSubscriptionError::Endpoint)?;
 

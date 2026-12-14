@@ -7,7 +7,6 @@
 )]
 #![expect(clippy::shadow_unrelated, reason = "This is a common pattern in tests")]
 #![expect(clippy::indexing_slicing, reason = "This is not problematic in tests")]
-#![expect(clippy::unwrap_used, reason = "Using unwrap in tests is fine")]
 
 extern crate alloc;
 extern crate core;

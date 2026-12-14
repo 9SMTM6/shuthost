@@ -56,7 +56,7 @@ axum-extra = { version = "0.12", features = [
     "tracing",
     "typed-header",
 ] }
-axum-server = { version = "0.8", features = ["tls-rustls-no-provider"] }
+axum-server = { version = "0.9", features = ["tls-rustls-no-provider"] }
 base64.workspace = true
 chrono = { version = "0.4", features = ["serde"] }
 clap = { workspace = true, features = ["env"] }
@@ -69,7 +69,7 @@ hmac.workspace = true
 hyper = "1.x"
 mime = "0.3.5"
 nix.workspace = true
-notify = "8.0.0"
+notify = { version = "9.0.0", features = ["tokio"] }
 oauth2-reqwest = "0.1.0-alpha.3"
 openidconnect = { version = "4.x", default-features = false, features = [
     "reqwest",
@@ -80,7 +80,6 @@ openidconnect = { version = "4.x", default-features = false, features = [
 ] }
 rand.workspace = true
 rcgen = { version = "0.14.x", default-features = false, features = ["pem", "crypto", "aws_lc_rs"] }
-regex.workspace = true
 reqwest = { workspace = true, features = ["http2", "charset"] }
 semver = "1"
 rustls = { version = "0.23.x", default-features = false, features = ["logging", "std", "tls12", "aws_lc_rs"] }
@@ -104,7 +103,7 @@ tokio = { workspace = true, features = [
 ]}
 toml.workspace = true
 tower = "0.5"
-web-push-native = "0.5.0"
+web-push-native = "0.6.0"
 tower-http = { version = "0.7", features = [
     "request-id",
     "sensitive-headers",
@@ -132,9 +131,8 @@ eyre.workspace = true
 git-version.workspace = true
 hex.workspace = true
 krates = "0.21.2"
-regex.workspace = true
 # Generate PNG favicons from SVG at build time (no external browser)
-resvg = "0.49"
+resvg = "0.51"
 serde_json.workspace = true
 serde.workspace = true
 sha2.workspace = true

@@ -10,7 +10,7 @@ use std::{
 };
 
 use eyre::{Result, WrapErr as _};
-use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
+use notify::{EventKind, RecursiveMode, Watcher as _};
 use tokio::sync::mpsc::unbounded_channel;
 use tracing::{error, info, warn};
 
@@ -82,19 +82,10 @@ async fn process_config_change(path: &Path, tx: &ConfigTx, rx: &ConfigRx) -> Res
 ///
 /// Panics if the file watcher cannot be created or if the config file doesnt have a parent directory.
 pub(super) async fn watch_config_file(path: PathBuf, tx: ConfigTx) {
-    let (raw_tx, mut raw_rx) = unbounded_channel::<Event>();
+    let (raw_tx, mut raw_rx) = unbounded_channel::<notify::Result<notify::Event>>();
 
-    let mut watcher = RecommendedWatcher::new(
-        move |res| {
-            if let Ok(event) = res
-                && raw_tx.send(event).is_err()
-            {
-                error!("Failed to send event to config watcher channel");
-            }
-        },
-        notify::Config::default(),
-    )
-    .expect("Failed to create file watcher");
+    let mut watcher =
+        notify::recommended_watcher(raw_tx).expect("Failed to create file watcher");
 
     let dir = path
         .parent()
@@ -109,7 +100,15 @@ pub(super) async fn watch_config_file(path: PathBuf, tx: ConfigTx) {
     // Get the filename to match against, as a fallback for path comparison issues
     let config_filename = path.file_name().expect("Config file must have a filename");
 
-    while let Some(event) = raw_rx.recv().await {
+    while let Some(res) = raw_rx.recv().await {
+        let event = match res {
+            Ok(event) => event,
+            Err(e) => {
+                warn!(?e, "Config file watch error");
+                continue;
+            }
+        };
+
         if matches!(event.kind, EventKind::Modify(_) | EventKind::Create(_)) {
             // Check if any of the event paths match our config file
             // We check both exact path match and filename match (for atomic writes)

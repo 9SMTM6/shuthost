@@ -1,7 +1,7 @@
 use std::{fs, path::PathBuf};
 
 use eyre::{Ok, WrapErr as _, eyre};
-use resvg::usvg;
+use resvg::usvg::{self, Resolvers};
 use tiny_skia::Pixmap;
 
 // sizes to emit: favicons, apple-touch, and PWA sizes
@@ -20,7 +20,7 @@ pub fn generate_pngs() -> eyre::Result<()> {
         ..Default::default()
     };
     // NOTE: usvg introduces limitations. See frontend/build-favicon.ts for more information
-    let rtree = usvg::Tree::from_str(str::from_utf8(svg_data)?, &opt).wrap_err("parsing SVG")?;
+    let rtree = usvg::Tree::from_str(str::from_utf8(svg_data)?, &opt, &Resolvers::default()).wrap_err("parsing SVG")?;
 
     #[expect(
         clippy::cast_precision_loss,
