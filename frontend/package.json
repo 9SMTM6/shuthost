@@ -20,22 +20,22 @@
         "fmt": "biome format --write ."
     },
     "dependencies": {
-        "@solidjs/meta": "^0.29.4",
-        "@solidjs/router": "^1.0.0",
-        "lucide-solid": "^1.61.0",
-        "solid-js": "^1.9.17",
-        "tailwindcss": "^4.3.3",
+        "@solidjs/meta": "^0.29.8",
+        "@solidjs/router": "^1.0.3",
+        "lucide-solid": "^1.90.0",
+        "solid-js": "^1.9.19",
+        "tailwindcss": "^4.3.5",
         "typescript": "^7.0.2"
     },
     "devDependencies": {
-        "@axe-core/playwright": "^4.14.0",
-        "@biomejs/biome": "^2.6.2",
-        "@playwright/test": "^1.64.1",
-        "@tailwindcss/vite": "^4.3.3",
+        "@axe-core/playwright": "^4.14.1",
+        "@biomejs/biome": "^2.6.10",
+        "@playwright/test": "^1.66.0",
+        "@tailwindcss/vite": "^4.3.5",
         "@terrastruct/d2": "^0.1.33",
-        "@types/node": "^26.6.5",
-        "vite": "^8.3.5",
+        "@types/node": "^26.6.12",
+        "vite": "^8.4.2",
         "vite-node": "^6.0.0",
-        "vite-plugin-solid": "^2.11.14"
+        "vite-plugin-solid": "^2.11.17"
     }
 }
