@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT client_id, last_used FROM client_stats",
+  "query": "SELECT client_id, last_used as \"last_used: DbUtcTimestamp\" FROM client_stats",
   "describe": {
     "columns": [
       {
@@ -15,7 +15,7 @@
         }
       },
       {
-        "name": "last_used",
+        "name": "last_used: DbUtcTimestamp",
         "ordinal": 1,
         "type_info": "Datetime",
         "origin": {
@@ -34,5 +34,5 @@
       true
     ]
   },
-  "hash": "00128acc72d507d33bbfc22e0d56dc4831bf8da3fcd74a6f9ae3ca328ae9c09f"
+  "hash": "99126151d4a69e934a3df4d2680fc9a063df328edfb4b14a6618a529f0b943ed"
 }

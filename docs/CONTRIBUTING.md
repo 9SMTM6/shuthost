@@ -128,6 +128,17 @@ Installation examples:
   brew install --cask font-inter font-cascadia-code
   ```
 
+## Timestamps (DB / API)
+
+The coordinator persists timestamps in a SQLite-native UTC format to keep DB-written and Rust-written values consistent.
+
+- **Canonical DB storage:** `DATETIME` columns containing UTC text in SQLite-native form: `YYYY-MM-DD HH:MM:SS` (whole seconds, no timezone suffix). This matches SQLite `CURRENT_TIMESTAMP`.
+- **Canonical SQL “now”:** use `CURRENT_TIMESTAMP` (not `datetime('now')`).
+- **Rust DB boundary:** use `crate::app::timestamp::DbUtcTimestamp` (newtype) when reading/writing persisted timestamps. Do not bind ad-hoc RFC3339 strings or offset timestamps for these columns.
+- **API/WS boundary:** `DbUtcTimestamp` serializes as RFC 3339 UTC (e.g. `2026-12-15T15:08:19Z`) to preserve the wire shape.
+- **New timestamp columns:** keep existing naming conventions as-is; prefer `DATETIME` + `CURRENT_TIMESTAMP` defaults when the DB sets the value, otherwise write via `DbUtcTimestamp`.
+- **After changing sqlx query/type mappings:** regenerate the offline cache with `just db_update_sqlx_cache`.
+
 ## Additional Hints
 - This project uses [`cargo-deny`](https://github.com/EmbarkStudios/cargo-deny) for dependency and license checks.
 - It also uses [`typos-cli`](https://docs.rs/crate/typos-cli/latest) to catch spelling mistakes in code and documentation.

@@ -58,7 +58,7 @@ axum-extra = { version = "0.12", features = [
 ] }
 axum-server = { version = "0.9", features = ["tls-rustls-no-provider"] }
 base64.workspace = true
-chrono = { version = "0.4", features = ["serde"] }
+time = { version = "0.3", features = ["formatting", "macros", "parsing", "serde"] }
 clap = { workspace = true, features = ["env"] }
 cookie = "0.18"
 eyre.workspace = true
@@ -90,11 +90,11 @@ serde_plain = "1.0.2"
 sha2.workspace = true
 shuthost_common = { workspace = true, features = ["coordinator"] }
 sqlx = { version = "0.9", features = [
-    "chrono",
     "macros",
     "migrate",
     "runtime-tokio",
     "sqlite",
+    "time",
 ] }
 subtle = "2.6.1"
 tokio = { workspace = true, features = [
@@ -113,9 +113,10 @@ tower-http = { version = "0.7", features = [
 ] }
 tracing = "0.1.41"
 tracing-subscriber = { version = "0.3.x", features = [
-    "chrono",
     "env-filter",
     "json",
+    "local-time",
+    "time",
     "tracing-log", # default
 ] }
 tungstenite = "*"

@@ -224,6 +224,7 @@ These are generated or validated automatically as part of the test suite, and th
     - Server secret?
 
 <!-- TODO:
+* Add CHANGELOG.md. It should be generated/migrated from GitHub Releases (including historical release notes).
 * consider using one of these crates to support services on windows:
   * https://crates.io/crates/ceviche
   * https://crates.io/crates/windows-service

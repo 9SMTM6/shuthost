@@ -8,6 +8,7 @@ mod runtime;
 mod shared_watch_store;
 mod startup;
 mod state;
+pub(crate) mod timestamp;
 mod update_check;
 
 // Re-export a curated crate-visible surface for consumers of `crate::app`

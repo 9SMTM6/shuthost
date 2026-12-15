@@ -7,14 +7,13 @@ use std::{collections::HashMap, path::Path};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
-use chrono::{DateTime, Utc};
 use eyre::Context as _;
 use serde::{Deserialize, Serialize};
 use shuthost_common::protocol::{InitSystem, OsType};
 use sqlx::{Sqlite, SqlitePool, migrate::MigrateDatabase as _};
 use tracing::warn;
 
-use crate::app::{LeaseMap, LeaseSource};
+use crate::app::{LeaseMap, LeaseSource, timestamp::DbUtcTimestamp};
 
 /// Database connection pool type alias.
 // This lint seems to have false negatives with pub(crate)
@@ -41,14 +40,14 @@ struct KvRecord {
 #[derive(sqlx::FromRow)]
 struct ClientStatsRecord {
     client_id: String,
-    last_used: Option<chrono::NaiveDateTime>,
+    last_used: Option<DbUtcTimestamp>,
 }
 
 /// Represents a host stats record from the database.
 #[derive(sqlx::FromRow)]
 struct HostStatsRecord {
     hostname: String,
-    last_online: chrono::NaiveDateTime,
+    last_online: DbUtcTimestamp,
     agent_version: Option<String>,
     init_system: Option<String>,
     os: Option<String>,
@@ -80,14 +79,14 @@ pub(crate) const KV_VAPID_PRIVATE_KEY_PEM: &str = "vapid_private_key_pem";
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientStats {
-    pub last_used: Option<DateTime<Utc>>,
+    pub last_used: Option<DbUtcTimestamp>,
 }
 
 /// Host statistics for tracking usage metrics.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostStats {
-    pub last_online: DateTime<Utc>,
+    pub last_online: DbUtcTimestamp,
     pub agent_version: Option<String>,
     #[serde(default)]
     pub init_system: Option<InitSystem>,
@@ -457,7 +456,7 @@ pub(crate) async fn get_all_client_stats(
 ) -> eyre::Result<HashMap<String, ClientStats>> {
     let records = sqlx::query_as!(
         ClientStatsRecord,
-        "SELECT client_id, last_used FROM client_stats"
+        r#"SELECT client_id, last_used as "last_used: DbUtcTimestamp" FROM client_stats"#
     )
     .fetch_all(pool)
     .await?;
@@ -468,9 +467,7 @@ pub(crate) async fn get_all_client_stats(
             (
                 rec.client_id,
                 ClientStats {
-                    last_used: rec
-                        .last_used
-                        .map(|dt| DateTime::<Utc>::from_naive_utc_and_offset(dt, Utc)),
+                    last_used: rec.last_used,
                 },
             )
         })
@@ -484,16 +481,14 @@ pub(crate) async fn get_client_stats(
 ) -> eyre::Result<Option<ClientStats>> {
     let result = sqlx::query_as!(
         ClientStatsRecord,
-        "SELECT client_id, last_used FROM client_stats WHERE client_id = ?",
+        r#"SELECT client_id, last_used as "last_used: DbUtcTimestamp" FROM client_stats WHERE client_id = ?"#,
         client_id
     )
     .fetch_optional(pool)
     .await?;
 
     Ok(result.map(|r| ClientStats {
-        last_used: r
-            .last_used
-            .map(|dt| DateTime::<Utc>::from_naive_utc_and_offset(dt, Utc)),
+        last_used: r.last_used,
     }))
 }
 
@@ -512,7 +507,7 @@ pub(crate) async fn get_client_stats(
 pub(crate) async fn update_client_last_used(
     pool: &DbPool,
     client_id: &str,
-    last_used: DateTime<Utc>,
+    last_used: DbUtcTimestamp,
 ) -> eyre::Result<()> {
     sqlx::query!(
         "INSERT OR REPLACE INTO client_stats (client_id, last_used) VALUES (?, ?)",
@@ -615,7 +610,7 @@ pub(crate) async fn get_subscriptions_for_host_unscheduled(
 #[tracing::instrument(skip(pool), err)]
 pub(crate) async fn upsert_host_last_online(pool: DbPool, hostname: String) -> eyre::Result<()> {
     sqlx::query!(
-        "INSERT INTO host_stats (hostname, last_online) VALUES (?, datetime('now'))\n        ON CONFLICT(hostname) DO UPDATE SET last_online = excluded.last_online",
+        "INSERT INTO host_stats (hostname, last_online) VALUES (?, CURRENT_TIMESTAMP)\n        ON CONFLICT(hostname) DO UPDATE SET last_online = excluded.last_online",
         hostname,
     )
     .execute(&pool)
@@ -641,7 +636,7 @@ pub(crate) async fn upsert_host_install_info(
     let os_str = os.to_string();
     sqlx::query(
         "INSERT INTO host_stats (hostname, last_online, agent_version, init_system, os, script_path) \
-         VALUES (?, datetime('now'), ?, ?, ?, ?) \
+         VALUES (?, CURRENT_TIMESTAMP, ?, ?, ?, ?) \
          ON CONFLICT(hostname) DO UPDATE SET \
              agent_version = excluded.agent_version, \
              init_system = excluded.init_system, \
@@ -667,7 +662,7 @@ pub(crate) async fn upsert_host_install_info(
 pub(crate) async fn get_all_host_stats(pool: &DbPool) -> eyre::Result<HashMap<String, HostStats>> {
     let records = sqlx::query_as!(
         HostStatsRecord,
-        "SELECT hostname, last_online, agent_version, init_system, os, script_path FROM host_stats"
+        r#"SELECT hostname, last_online as "last_online: DbUtcTimestamp", agent_version, init_system, os, script_path FROM host_stats"#
     )
     .fetch_all(pool)
     .await?;
@@ -688,7 +683,7 @@ pub(crate) async fn get_all_host_stats(pool: &DbPool) -> eyre::Result<HashMap<St
             (
                 rec.hostname,
                 HostStats {
-                    last_online: DateTime::<Utc>::from_naive_utc_and_offset(rec.last_online, Utc),
+                    last_online: rec.last_online,
                     agent_version: rec.agent_version,
                     init_system,
                     operating_system,
@@ -1138,6 +1133,8 @@ mod tests {
 
     #[tokio::test]
     async fn client_stats() {
+        use crate::app::timestamp::DbUtcTimestamp;
+
         let pool = setup_test_db().await.unwrap();
 
         // Initially no stats
@@ -1145,7 +1142,7 @@ mod tests {
         assert!(stats.is_empty());
 
         // Update last used for a client
-        let now = Utc::now();
+        let now = DbUtcTimestamp::now_utc();
         update_client_last_used(&pool, "client1", now)
             .await
             .unwrap();
@@ -1161,11 +1158,59 @@ mod tests {
         assert_eq!(all_stats["client1"].last_used, Some(now));
 
         // Update again
-        let later = Utc::now();
+        let later = DbUtcTimestamp::now_utc();
         update_client_last_used(&pool, "client1", later)
             .await
             .unwrap();
         let updated = get_client_stats(&pool, "client1").await.unwrap();
         assert_eq!(updated.unwrap().last_used, Some(later));
+    }
+
+    #[tokio::test]
+    async fn client_stats_normalizes_legacy_rfc3339_values() {
+        use crate::app::timestamp::DbUtcTimestamp;
+
+        let pool = setup_test_db().await.unwrap();
+
+        // Simulate legacy Rust-written RFC3339 value (pre-normalization).
+        sqlx::query("INSERT INTO client_stats (client_id, last_used) VALUES (?, ?)")
+            .bind("legacy")
+            .bind("2026-12-15T15:08:19Z")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // Apply the same normalization as the migration.
+        sqlx::query(
+            "UPDATE client_stats SET last_used = COALESCE(strftime('%Y-%m-%d %H:%M:%S', last_used), last_used) WHERE last_used IS NOT NULL",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let stats = get_client_stats(&pool, "legacy").await.unwrap().unwrap();
+        let expected = DbUtcTimestamp::from_utc(time::macros::datetime!(2026-12-15 15:08:19 UTC));
+        assert_eq!(stats.last_used, Some(expected));
+
+        let raw: String =
+            sqlx::query_scalar("SELECT last_used FROM client_stats WHERE client_id = 'legacy'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(raw, "2026-12-15 15:08:19");
+    }
+
+    #[tokio::test]
+    async fn host_stats_round_trip_uses_utc_timestamps() {
+        let pool = setup_test_db().await.unwrap();
+
+        upsert_host_last_online(pool.clone(), "host1".to_string())
+            .await
+            .unwrap();
+
+        let stats = get_all_host_stats(&pool).await.unwrap();
+        let host = stats.get("host1").unwrap();
+        assert_eq!(host.last_online.as_utc().offset(), time::UtcOffset::UTC);
+        assert_eq!(host.last_online.as_utc().nanosecond(), 0);
     }
 }

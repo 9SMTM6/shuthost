@@ -30,7 +30,7 @@ use nix::sys::stat;
 use eyre::{Result, WrapErr as _};
 use rustls::crypto::aws_lc_rs;
 use tracing::{Instrument as _, info, warn};
-use tracing_subscriber::{EnvFilter, fmt::time::ChronoLocal};
+use tracing_subscriber::{EnvFilter, fmt::time::LocalTime};
 
 use app::start;
 use cli::{Cli, Command, LogFormat};
@@ -81,7 +81,7 @@ pub async fn inner_main(invocation: Cli) -> Result<()> {
                         EnvFilter::try_from_default_env()
                             .unwrap_or_else(|_| EnvFilter::new(default_level)),
                     )
-                    .with_timer(ChronoLocal::rfc_3339());
+                    .with_timer(LocalTime::rfc_3339());
 
                 match args.log_format {
                     LogFormat::Compact => builder.compact().init(),
