@@ -84,8 +84,7 @@ async fn process_config_change(path: &Path, tx: &ConfigTx, rx: &ConfigRx) -> Res
 pub(super) async fn watch_config_file(path: PathBuf, tx: ConfigTx) {
     let (raw_tx, mut raw_rx) = unbounded_channel::<notify::Result<notify::Event>>();
 
-    let mut watcher =
-        notify::recommended_watcher(raw_tx).expect("Failed to create file watcher");
+    let mut watcher = notify::recommended_watcher(raw_tx).expect("Failed to create file watcher");
 
     let dir = path
         .parent()

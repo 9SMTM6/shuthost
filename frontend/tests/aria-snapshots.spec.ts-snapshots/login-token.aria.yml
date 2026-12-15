@@ -2,6 +2,6 @@
   - region "Sign in":
     - heading "Sign in" [level=1]
     - text: Access Token
-    - textbox "Access Token"
+    - textbox "Access Token" [required]
     - button "Show token"
     - button "Login"
