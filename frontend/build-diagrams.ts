@@ -1,9 +1,11 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { D2 } from '@terrastruct/d2';
+import { D2 } from '@d2lang/d2';
+import { getGraphFonts } from './graph-fonts.ts';
 
-const d2ConnectionLayoutFontSize = 19;
-const d2ConnectionActualFontSize = 16;
 const d2NodeFontSize = 18;
+const d2ConnectionFontSize = 16;
+
+const graphFonts = await getGraphFonts();
 
 // Theme colors derived from the frontend's VS Code-like light/dark palette.
 // Prepended to every diagram source so the theme is defined once here.
@@ -58,61 +60,8 @@ vars: {
   }
 }
 ***: {style.font-size: ${d2NodeFontSize}}
-(*** -> ***)[*]: {style.font-size: ${d2ConnectionLayoutFontSize} }
+(*** -> ***)[*]: {style.font-size: ${d2ConnectionFontSize}}
 `;
-
-const getFontFamilyFromTailwind = () => {
-    const css = readFileSync('src/styles.tailwind.css', 'utf8');
-    const match = css.match(/--font-sans:\s*([^;]+);/s);
-    // biome-ignore lint/style/noNonNullAssertion: We expect this to always be present in the generated Tailwind CSS.
-    return match![1]!.trim().replace(/\s+/g, ' ');
-};
-
-const FONT_FAMILY = getFontFamilyFromTailwind();
-
-const replaceEmbeddedFonts = (svg: string, fontFamily: string) => {
-    let stripped = svg
-        // Remove embedded @font-face rules that carry base64 blobs.
-        .replace(/@font-face\s*{[\s\S]*?}/g, '')
-        // Remove any src URL references (including data URIs) if left behind.
-        .replace(/src:\s*url\([^)]*\)\s*;?/g, '');
-
-    const replacementCss = `<![CDATA[
-[class^="d2-"] .text {
-  font-family: ${fontFamily};
-}
-[class^="d2-"] .text-bold {
-  font-family: ${fontFamily};
-  font-weight: bold;
-}
-[class^="d2-"] .text-italic {
-  font-family: ${fontFamily};
-  font-style: italic;
-}
-]]>`;
-
-    let replaced = false;
-    stripped = stripped.replace(
-        /<style([^>]*)>([\s\S]*?)<\/style>/g,
-        (_match, attrs, content) => {
-            if (!replaced && /\.text\s*\{/.test(content)) {
-                replaced = true;
-                return `<style${attrs}>${replacementCss}</style>`;
-            }
-
-            return `<style${attrs}>${content}</style>`;
-        },
-    );
-
-    if (!replaced) {
-        stripped = stripped.replace(
-            /(<svg[^>]*>)/,
-            `$1<style type="text/css">${replacementCss}</style>`,
-        );
-    }
-
-    return stripped;
-};
 
 const d2 = new D2();
 
@@ -123,7 +72,10 @@ try {
         const name = f.replace(/\.d2$/, '');
         const source = readFileSync(`src/${f}`, 'utf8');
 
-        const result = await d2.compile(`${D2_THEME_HEADER}\n${source}`);
+        const result = await d2.compile(
+            `${D2_THEME_HEADER}\n${source}`,
+            graphFonts.inter,
+        );
         const svg = await d2.render(result.diagram, {
             ...result.renderOptions,
             // Theme 0 = Default (light), Theme 200 = Dark Mauve as base for dark mode.
@@ -133,24 +85,13 @@ try {
             noXMLTag: true,
         });
 
-        let optimizedSvg = replaceEmbeddedFonts(svg, FONT_FAMILY);
-        // override the connection font size, since D2s default font seems to have less horizontal width
-        optimizedSvg = optimizedSvg.replace(
-            new RegExp(
-                `(<text[^>]+class="text-italic fill-N2"[^>]*style="[^"]*?)font-size:${d2ConnectionLayoutFontSize}px`,
-                'gs',
-            ),
-            `$1font-size:${d2ConnectionActualFontSize}px`,
-        );
-
-        writeFileSync(`src/generated/${name}.svg`, optimizedSvg);
+        writeFileSync(`src/generated/${name}.svg`, svg);
         console.info(`Generated src/generated/${name}.svg`);
     }
 } catch (error) {
     console.error('Error building diagrams:', error);
-    process.exit(1);
+    // Let the finally block dispose D2 before the process exits with a failure.
+    process.exitCode = 1;
+} finally {
+    await d2.dispose();
 }
-
-// The D2 WASM runtime keeps a WebWorker alive after use; explicitly exit so
-// Node doesn't hang waiting for it to idle.
-process.exit(0);
