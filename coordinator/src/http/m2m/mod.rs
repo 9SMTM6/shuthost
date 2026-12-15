@@ -22,8 +22,12 @@ use tracing::{debug, error};
 
 use crate::{
     app::{
-        AppState, HostControlError, HostState as HS, LeaseSource, db, lookup_host_with_overrides, timestamp::DbUtcTimestamp, wait_for_transition,
-    }, http::api::{LeaseAction as LA, UpdateLeaseError, update_lease}, websocket::WsMessage, wol,
+        AppState, HostControlError, HostState as HS, LeaseSource, db, lookup_host_with_overrides,
+        timestamp::DbUtcTimestamp, wait_for_transition,
+    },
+    http::api::{LeaseAction as LA, UpdateLeaseError, update_lease},
+    websocket::WsMessage,
+    wol,
 };
 
 pub(crate) fn routes() -> axum::Router<AppState> {
@@ -177,13 +181,7 @@ async fn handle_m2m_lease_action(
 
 async fn update_client_usage(state: &AppState, client_id: &str) {
     if let Some(ref pool) = state.db_pool {
-        match db::update_client_last_used(
-            pool,
-            client_id,
-            DbUtcTimestamp::now_utc(),
-        )
-        .await
-        {
+        match db::update_client_last_used(pool, client_id, DbUtcTimestamp::now_utc()).await {
             Ok(()) => {
                 if let Ok(Some(info)) = db::get_client_stats(pool, client_id).await
                     && let Err(_err) = state.ws_tx.send(WsMessage::ClientStats(

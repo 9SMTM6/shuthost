@@ -3,7 +3,7 @@
 -- Rust-supplied timestamps must use the same SQLite-native UTC format (see DbUtcTimestamp).
 --
 -- NOTE: This truncates subsecond precision to whole seconds (matching CURRENT_TIMESTAMP).
--- Unparseable values are left unchanged (COALESCE fallback).
+-- Unparsable values are left unchanged (COALESCE fallback).
 UPDATE client_stats
 SET last_used = COALESCE(strftime('%Y-%m-%d %H:%M:%S', last_used), last_used)
 WHERE last_used IS NOT NULL;

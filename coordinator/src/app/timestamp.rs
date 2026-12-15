@@ -13,11 +13,12 @@ use sqlx::{
     sqlite::{SqliteTypeInfo, SqliteValueRef},
 };
 use time::{
-    OffsetDateTime, PrimitiveDateTime, UtcOffset, format_description::well_known::Rfc3339,
+    OffsetDateTime, PrimitiveDateTime, UtcOffset,
+    format_description::{self, well_known::Rfc3339},
     macros::format_description,
 };
 
-const SQLITE_UTC_FORMAT: &[::time::format_description::BorrowedFormatItem<'_>] =
+const SQLITE_UTC_FORMAT: &[format_description::BorrowedFormatItem<'_>] =
     format_description!("[year]-[month]-[day] [hour]:[minute]:[second]");
 
 /// A UTC timestamp stored as SQLite-native naive datetime text and serialized as RFC 3339 UTC.
@@ -114,10 +115,7 @@ impl Serialize for DbUtcTimestamp {
     where
         S: Serializer,
     {
-        let s = self
-            .as_utc()
-            .format(&Rfc3339)
-            .map_err(ser::Error::custom)?;
+        let s = self.as_utc().format(&Rfc3339).map_err(ser::Error::custom)?;
         serializer.serialize_str(&s)
     }
 }
