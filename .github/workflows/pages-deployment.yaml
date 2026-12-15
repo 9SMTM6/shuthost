@@ -15,16 +15,25 @@ on:
     workflows: ["Build, Test and Release"]
     types: [completed]
 
+# Never cancelled: a half-pushed Pages deploy is worse than a queued one. Newer runs
+# still replace older *pending* ones, which is all a mutable site needs.
+concurrency:
+  group: ${{ github.workflow }}-deploy
+  cancel-in-progress: false
+
 jobs:
   deploy_gh_pages:
-    runs-on: ubuntu-latest
+    # Downloads a prebuilt binary and curls the demo it serves: no compile, no node.
+    runs-on: ubuntu-slim
     permissions:
       pages: write
       id-token: write
       actions: read
     env:
       GH_TOKEN: ${{ github.token }}
-    if: &cond github.event_name == 'workflow_dispatch' || github.event_name == 'release' && !github.event.release.prerelease || github.event_name == 'workflow_run'
+    # main.yaml now cancels superseded runs, and a cancelled run still emits
+    # workflow_run/completed — which would deploy against half-uploaded assets.
+    if: &cond github.event_name == 'workflow_dispatch' || github.event_name == 'release' && !github.event.release.prerelease || github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
     steps:
       - uses: actions/checkout@v6
 
@@ -41,6 +50,12 @@ jobs:
           elif [ "${{ github.event_name }}" = "workflow_run" ]; then
             TAG=$(git tag --points-at ${{ github.event.workflow_run.head_sha }} | head -1)
             echo "TAG=$TAG" >> $GITHUB_ENV
+          fi
+          # A branch push that completes main.yaml also fires workflow_run, but points at
+          # no tag, so the download below would fail on an empty name. Bail out loudly.
+          if [ -z "${TAG:-}" ]; then
+            echo "::error::No release tag resolved for event '${{ github.event_name }}' (ref ${{ github.ref_name }}); nothing to deploy."
+            exit 1
           fi
 
       - name: Download coordinator binary
@@ -62,12 +77,14 @@ jobs:
 
   client-sh-installer-test:
     name: Test live-demo client installer (shell)
+    # Client installers only drop a script in a directory, so no systemd is needed
+    # and ubuntu-slim works. The host-agent installers below do need it.
     runs-on: ${{ matrix.os }}
     needs: deploy_gh_pages
     if: *cond
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-slim, macos-latest]
     steps:
       - name: Install client
         run: |
@@ -91,7 +108,8 @@ jobs:
     if: *cond
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # ubuntu-slim ships PowerShell 7.6, so the pwsh client test runs there too.
+        os: [ubuntu-slim, macos-latest]
     steps:
       - name: Install client
         run: |
@@ -138,7 +156,10 @@ jobs:
 
   live-demo-ui-test:
     name: Test live-demo UI renders correctly
-    runs-on: ubuntu-latest
+    # ubuntu-slim gives 1 core / 5 GB, so Playwright runs a single worker here. The
+    # visual baselines should hold: channel 'chromium' pins Playwright's own build and
+    # the Inter/Cascadia fonts are installed explicitly rather than inherited from the image.
+    runs-on: ubuntu-slim
     needs: deploy_gh_pages
     if: *cond
     steps:

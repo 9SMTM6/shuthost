@@ -8,6 +8,15 @@ on:
       - "**"
     tags: ["*"]
 
+# One live run per branch/tag: a newer push cancels the superseded run, so stale
+# commits don't hold slots. Tags are exempt, so re-pushing a release tag can't abort
+# a release in flight. macOS is the scarce pool (5 concurrent) — only jobs that
+# genuinely need Darwin run there. ubuntu-slim is a container, not a VM: cheap for
+# the no-op "(virtual)" jobs, wrong where a docker daemon or Ubuntu userland is tested.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }} # per workflow, so qa.yaml can't cancel us
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
 jobs:
   build-host_agents:
     name: Build host_agent for ${{ matrix.target }}
@@ -154,7 +163,9 @@ jobs:
 
   test:
     name: Run Tests
-    runs-on: macos-latest
+    # Linux, not macOS: this is the longest job with no `needs`, so on macOS it would
+    # hold one of the scarce slots while the darwin builds and launchd tests queue up.
+    runs-on: ubuntu-latest
 
     steps:
       - uses: *checkout
@@ -252,7 +263,7 @@ jobs:
 
   test-service-installation:
     name: Test Service Installation (virtual)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     needs:
       - test-service-installation-systemd
       - test-service-installation-openrc
@@ -378,7 +389,7 @@ jobs:
 
   test-direct-control:
     name: Test Direct Control (virtual)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     needs:
       - test-direct-control-unix
       - test-direct-control-windows
@@ -447,7 +458,7 @@ jobs:
 
   test-installer-update:
     name: Test Installer Update (virtual)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     needs:
       - test-installer-update-linux
       - test-installer-update-alpine
@@ -730,7 +741,7 @@ jobs:
 
   test-client-scripts:
     name: Test Client Scripts (virtual)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     needs:
       - test-client-scripts-macos
       - test-client-scripts-ubuntu
@@ -844,7 +855,7 @@ jobs:
 
   container-readiness:
     name: Container Readiness (virtual)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     needs:
       - container-merge
       - container-test
@@ -859,14 +870,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - rustc_target: x86_64-apple-darwin
-            runner: macos-14
-          - rustc_target: aarch64-apple-darwin
-            runner: macos-14
-          - rustc_target: x86_64-apple-darwin
-            runner: macos-15
+          # x86_64 needs the -intel image, or this silently tests Rosetta.
           - rustc_target: aarch64-apple-darwin
             runner: macos-15
+          - rustc_target: x86_64-apple-darwin
+            runner: macos-15-intel
           - rustc_target: x86_64-unknown-linux-gnu
             runner: ubuntu-24.04
           - rustc_target: aarch64-unknown-linux-gnu
@@ -881,8 +889,7 @@ jobs:
           - rustc_target: aarch64-unknown-linux-musl
             runner: ubuntu-24.04-arm
     steps:
-      - uses: *checkout
-
+      # No checkout: this job only runs --help on a downloaded binary.
       - name: Download coordinator binary
         uses: *download-artifact
         with:
@@ -903,14 +910,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - rustc_target: x86_64-apple-darwin
-            runner: macos-14
-          - rustc_target: aarch64-apple-darwin
-            runner: macos-14
-          - rustc_target: x86_64-apple-darwin
-            runner: macos-15
+          # x86_64 needs the -intel image, or this silently tests Rosetta.
           - rustc_target: aarch64-apple-darwin
             runner: macos-15
+          - rustc_target: x86_64-apple-darwin
+            runner: macos-15-intel
           - rustc_target: x86_64-unknown-linux-musl
             runner: ubuntu-22.04
           - rustc_target: aarch64-unknown-linux-musl
@@ -924,8 +928,7 @@ jobs:
           - rustc_target: aarch64-pc-windows-msvc
             runner: windows-11-arm
     steps:
-      - uses: *checkout
-
+      # No checkout: this job only runs --help on a downloaded binary.
       - name: Download host_agent binary
         uses: *download-artifact
         with:
@@ -944,7 +947,7 @@ jobs:
 
   test-binary-compatibility:
     name: Test Binary Compatibility (virtual)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     needs:
       - test-coordinator-compatibility
       - test-agent-compatibility
@@ -1012,7 +1015,7 @@ jobs:
 
   ci-only-tests:
     name: CI-only Tests (virtual)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     needs:
       - test-client-scripts
       - test-service-installation
@@ -1023,7 +1026,7 @@ jobs:
 
   tests-aggregate:
     name: Aggregated Tests (virtual)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     needs:
       - playwright-tests
       - test
@@ -1033,7 +1036,7 @@ jobs:
 
   release-needs-flattened:
     name: Release Needs (virtual)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     needs:
       - build-coordinators
       # test-aggregate
