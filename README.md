@@ -7,7 +7,6 @@
 [![QA Pipeline](https://img.shields.io/github/actions/workflow/status/9SMTM6/shuthost/qa.yaml?label=QA)](https://github.com/9SMTM6/shuthost/actions/workflows/qa.yaml)
 [![Release Tests Pipeline](https://img.shields.io/github/actions/workflow/status/9SMTM6/shuthost/release-test.yaml?label=release%20test)](https://github.com/9SMTM6/shuthost/actions/workflows/release-test.yaml)
 [![Pages Deployment Pipeline](https://img.shields.io/github/actions/workflow/status/9SMTM6/shuthost/pages-deployment.yaml?label=demo%20tests)](https://github.com/9SMTM6/shuthost/actions/workflows/pages-deployment.yaml)
-[![macOS runner shortage watch](https://img.shields.io/github/actions/workflow/status/9SMTM6/shuthost/macos-runner-watch.yaml?label=macOS%20runners)](https://github.com/9SMTM6/shuthost/actions/workflows/macos-runner-watch.yaml)
 
 A neat helper that manages the standby state of unix and windows hosts with Wake-On-Lan (WOL) configured, with Web-GUI.
 
