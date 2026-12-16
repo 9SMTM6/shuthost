@@ -65,7 +65,7 @@ fi
 
 # Helper script to install the ShutHost coordinator binary
 
-# This embeds the script during the release process. 
+# This embeds the script during the release process.
 # That build script then gets released as an asset, with a tagged download URL.
 . ./scripts/helpers.sh
 
@@ -81,6 +81,12 @@ echo "====================================="
 echo
 
 detect_platform
+
+if [ "$OS" = "Darwin" ] && [ "$ARCH" = "x86_64" ]; then
+    echo "No coordinator binaries are published for Intel macOS (only Apple Silicon)." >&2
+    echo "If this affects you, please open an Issue." >&2
+    exit 1
+fi
 
 # Determine the tag
 if [ -n "$BRANCH" ]; then

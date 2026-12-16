@@ -18,10 +18,9 @@
     # macOS on Apple Silicon
     curl -fL -o shuthost_coordinator.tar.gz "https://github.com/9SMTM6/shuthost/releases/latest/download/shuthost_coordinator-aarch64-apple-darwin.tar.gz"
     ```
-    ```bash
-    # macOS on Intel
-    curl -fL -o shuthost_coordinator.tar.gz "https://github.com/9SMTM6/shuthost/releases/latest/download/shuthost_coordinator-x86_64-apple-darwin.tar.gz"
-    ```
+    > **Note:** Coordinator binaries are currently only published for Apple Silicon macOS.
+    > Agent binaries are still published for Intel based macOS.
+    > If this affects you, please open an issue.
     ```bash
     # Optionally verify the checksum against the one provided on the releases page
     shasum -a 256 shuthost_coordinator.tar.gz
