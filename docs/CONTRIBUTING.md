@@ -171,6 +171,7 @@ If setting up coverage collection locally fails, that's acceptable - in the wors
 
 ## CI Pipeline Notes
 - Occasionally, the pipeline may fail in Ubuntu container-based workflows when installing dependencies. If this happens, try re-running the affected job. The cause is unclear.
+- **macOS runner shortage.** GitHub's hosted macOS pool is intermittently short of machines. When it is, jobs targeting it are queued with the annotation `Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times`, and some are cancelled outright with `The job was not acquired by Runner of type hosted even after multiple attempts` - no step ran, so the job log is empty and the failure looks like nothing in particular.
 
 ## Database & sqlx tooling
 

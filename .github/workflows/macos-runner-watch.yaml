@@ -1,0 +1,183 @@
+name: macOS Runner Shortage Watch
+
+# GitHub's hosted macOS pool is intermittently short on capacity (main.yaml already
+# works around it: fewer macOS jobs, no Intel coordinator). The shortage is invisible
+# in a job log - the job is cancelled before any step runs, so there is nothing to
+# read. This workflow looks at the annotations GitHub attaches to such a job, and runs
+# *after* each pipeline that consumes macOS runners, including cancelled ones, which is
+# where the damage shows up. It fails only when GitHub gave up on a macOS job, so the
+# README badge is a capacity indicator, not a code-quality one.
+#
+# Scope note: there is no look-back window on purpose. The badge describes the last
+# finished run, so it turns green again as soon as one run escapes the shortage, even
+# if the shortage itself continues. That is the price of needing no stored state.
+permissions:
+  actions: read # the finished run and its jobs
+  checks: read # the annotations GitHub attaches to those jobs
+
+on:
+  workflow_run:
+    workflows:
+      - Build, Test and Release
+      - QualityAssurance
+      - Test Released Install Scripts
+      - Deploy GitHub Pages on Release
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run to inspect. Empty inspects the newest "Build, Test and Release" run, so the detection can be rehearsed against a past shortage.'
+        required: false
+        default: ''
+
+# Reports are independent and cheap, but a queued report is still worth running:
+# never cancel one mid-flight.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: macOS jobs that never got a runner
+    # ubuntu-slim ships gh and jq, and must not spend a slot in the pool it watches.
+    runs-on: ubuntu-slim
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Inspect the finished run
+        env:
+          DISPATCH_RUN_ID: ${{ inputs.run_id }}
+          EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
+          EVENT_RUN_NAME: ${{ github.event.workflow_run.name }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+
+          # A red badge should mean "macOS is short". When the watcher itself cannot
+          # work, say so in the same breath, so the two stay distinguishable in the log.
+          broke() {
+            printf '::error title=watch could not finish::%s\n' "$1"
+            exit 2
+          }
+
+          run_id="$EVENT_RUN_ID"
+          [ -n "$run_id" ] || run_id="$DISPATCH_RUN_ID"
+          if [ -z "$run_id" ]; then
+            run_id="$(gh api "repos/$repo/actions/runs?per_page=50" \
+              --jq '.workflow_runs[] | select(.name == "Build, Test and Release") | .id' \
+              | head -n 1)" || broke "could not list recent runs"
+          fi
+          [ -n "$run_id" ] || broke "found no run to inspect"
+          run_url="https://github.com/$repo/actions/runs/$run_id"
+          run_name="${EVENT_RUN_NAME:-manual dispatch}"
+
+          # filter=all keeps superseded attempts of the same job, so "cancelled, then
+          # fine on a re-run" stays visible instead of being silently overwritten.
+          # --paginate because a fat matrix has more than one page of jobs.
+          gh api --paginate "repos/$repo/actions/runs/$run_id/jobs?filter=all&per_page=100" \
+            --jq '.jobs[]' | jq -s '.' >"$tmp/all.json" || broke "could not read the jobs of run $run_id"
+
+          # The scarce pool is anything asking for macOS or for an xcode label: the
+          # spelling varies per image (macos-latest, macOS-15, xcode-27, ...).
+          jq '[.[] | select((.labels // []) | join(" ") | test("macos|xcode"; "i"))]' \
+            "$tmp/all.json" >"$tmp/macos.json"
+          # One row per job: only its newest attempt can still be stuck.
+          jq 'group_by(.name) | map(max_by(.run_attempt))' "$tmp/macos.json" >"$tmp/latest.json"
+
+          total="$(jq 'length' "$tmp/latest.json")"
+          if [ "$total" -eq 0 ]; then
+            printf '::notice title=no macOS jobs::Run %s (%s) asked for no macOS runners, so it says nothing about capacity.\n' "$run_id" "$run_name"
+            printf '## macOS runner shortage report\n\n[%s](%s) (%s) ran no macOS jobs, so capacity is not observable here.\n' \
+              "$run_id" "$run_url" "$run_name" >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # "Cancelled before a single step ran" is the shape of a job that never got a
+          # machine - but also the shape of a concurrency cancel and of someone pressing
+          # Cancel. The annotation is what tells them apart, so every candidate is read.
+          jq -c '.[] | select(.conclusion == "cancelled" and ((.steps // []) | length) == 0)' \
+            "$tmp/macos.json" >"$tmp/candidates.ndjson"
+
+          : >"$tmp/lost.ndjson"
+          : >"$tmp/waited.ndjson"
+          : >"$tmp/unclear.ndjson"
+          : >"$tmp/by-design.ndjson"
+          while IFS= read -r job; do
+            name="$(jq -r '.name' <<<"$job")"
+            attempt="$(jq -r '.run_attempt' <<<"$job")"
+            check="$(jq -r '.check_run_url | split("/") | last' <<<"$job")"
+            notes="$(gh api --paginate "repos/$repo/check-runs/$check/annotations" \
+              --jq '.[].message' 2>/dev/null | tr '\n' ' ' | sed 's/ *$//')" || notes=""
+            latest_attempt="$(jq -r --arg n "$name" \
+              'map(select(.name == $n)) | max_by(.run_attempt) | .run_attempt' "$tmp/latest.json")"
+
+            if printf '%s' "$notes" | grep -qi 'not acquired'; then
+              # GitHub's own wording: "The job was not acquired by Runner of type hosted
+              # even after multiple attempts." Only the newest attempt can still be stuck.
+              if [ "$attempt" = "$latest_attempt" ]; then
+                jq -c --arg notes "$notes" '. + {annotation: $notes}' <<<"$job" >>"$tmp/lost.ndjson"
+              else
+                jq -c --arg notes "$notes" '. + {annotation: $notes}' <<<"$job" >>"$tmp/waited.ndjson"
+              fi
+            elif printf '%s' "$notes" | grep -qiE 'cancel(l)?ed|canceling|higher priority'; then
+              # Our own concurrency groups drop stale runs on purpose (main.yaml, qa.yaml).
+              jq -c --arg notes "$notes" '. + {annotation: $notes}' <<<"$job" >>"$tmp/by-design.ndjson"
+            else
+              # GitHub attached nothing recognisable. An empty cell usually means the
+              # annotations call failed (a 404 looks the same as "no annotations"), so
+              # keep whatever text did come back, truncated to one line.
+              jq -c --arg notes "$(printf '%s' "$notes" | cut -c1-200)" \
+                '. + {annotation: $notes}' <<<"$job" >>"$tmp/unclear.ndjson"
+            fi
+          done <"$tmp/candidates.ndjson"
+
+          lost="$(wc -l <"$tmp/lost.ndjson")"
+          waited="$(wc -l <"$tmp/waited.ndjson")"
+          unclear="$(wc -l <"$tmp/unclear.ndjson")"
+          by_design="$(wc -l <"$tmp/by-design.ndjson")"
+
+          table() { # $1 = ndjson file, $2 = heading
+            [ -s "$1" ] || return 0
+            printf '### %s\n\n| job | labels | attempt | GitHub said |\n| --- | --- | --- | --- |\n' "$2"
+            # A pipe would close the table cell early; gsub takes a regex, so the
+            # pattern needs the escape, not a bare "|".
+            jq -r '"| \(.name | gsub("\\|"; "\\|")) | \((.labels // []) | join(", ")) | \(.run_attempt) | \(.annotation | gsub("\\|"; "\\|")) |"' "$1"
+            printf '\n'
+          }
+
+          {
+            printf '## macOS runner shortage report\n\n'
+            printf 'Inspected [%s](%s) (%s), %s macOS job(s) counting the newest attempt of each.\n\n' \
+              "$run_id" "$run_url" "$run_name" "$total"
+            printf -- '- never acquired a runner: %s\n' "$lost"
+            printf -- '- acquired only after a re-run: %s\n' "$waited"
+            printf -- '- cancelled with no GitHub explanation: %s\n' "$unclear"
+            printf -- '- cancelled on purpose (concurrency or a human): %s\n' "$by_design"
+            printf '\n'
+            table "$tmp/lost.ndjson" 'Jobs GitHub gave up on'
+            table "$tmp/waited.ndjson" 'Jobs that had to wait for a machine'
+            table "$tmp/unclear.ndjson" 'Unclear cancels (worth a look, not treated as shortage)'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+          # One annotation per offender, so the run page lists them without opening the log.
+          # '%' would end the workflow command early, hence the escape.
+          while IFS= read -r line; do
+            printf '::error title=macOS job never acquired::%s\n' "$line"
+          done < <(jq -r '"\(.name) (labels \((.labels // []) | join(", ")), attempt \(.run_attempt)): \(.annotation)"' \
+            "$tmp/lost.ndjson" | sed 's/%/%25/g')
+
+          if [ "$lost" -gt 0 ]; then
+            printf '::error title=macOS runner shortage::%s macOS job(s) of run %s were cancelled before any step ran: GitHub could not acquire a hosted runner. This is capacity, not the code. Re-run only those jobs (gh run rerun --job <id>) and space the attempts out - while the shortage lasts a re-run fails the same way.\n' \
+              "$lost" "$run_id"
+            exit 1
+          fi
+
+          if [ "$waited" -gt 0 ] || [ "$unclear" -gt 0 ]; then
+            printf '::warning title=macOS pool unhealthy::%s job(s) of run %s waited for a machine or vanished without an explanation. Nothing was lost, so the badge stays green.\n' \
+              "$((waited + unclear))" "$run_id"
+          fi
+
+          printf '::notice title=macOS runners fine::all %s macOS job(s) of run %s got a runner.\n' \
+            "$total" "$run_id"
