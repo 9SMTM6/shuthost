@@ -7,14 +7,13 @@
 <!--[![GitHub commits since latest release](https://img.shields.io/github/commits-since/9smtm6/shuthost/latest)](https://github.com/9SMTM6/shuthost/compare/1.9.6...main)-->
 <!-- I think that download number is going to be artificially boosted by the pipeline -->
 <!--![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/9smtm6/shuthost/total)-->
--------
-
-Pipelines are currently failing because of a [macOS worker shortage](https://github.com/orgs/community/discussions/211885).
+Pipelines: As of writing, a [macOS worker shortage](https://github.com/orgs/community/discussions/211885) causes failures.
 
 [![Build&Test Pipeline](https://img.shields.io/github/actions/workflow/status/9SMTM6/shuthost/main.yaml?label=build%20%26%20test)](https://github.com/9SMTM6/shuthost/actions/workflows/main.yaml)
 [![QA Pipeline](https://img.shields.io/github/actions/workflow/status/9SMTM6/shuthost/qa.yaml?label=QA)](https://github.com/9SMTM6/shuthost/actions/workflows/qa.yaml)
 [![Release Tests Pipeline](https://img.shields.io/github/actions/workflow/status/9SMTM6/shuthost/release-test.yaml?label=release%20test)](https://github.com/9SMTM6/shuthost/actions/workflows/release-test.yaml)
 [![Pages Deployment Pipeline](https://img.shields.io/github/actions/workflow/status/9SMTM6/shuthost/pages-deployment.yaml?label=demo%20tests)](https://github.com/9SMTM6/shuthost/actions/workflows/pages-deployment.yaml)
+
 ---------------
 
 A neat helper that manages the standby state of unix and windows hosts with Wake-On-Lan (WOL) configured, with Web-GUI.
