@@ -349,7 +349,7 @@ jobs:
         run: |
           $env:RUST_BACKTRACE = 1
 
-          & ./shuthost_host_agent.exe install --init-system self-extracting-pwsh --shutdown-command="New-Item -ItemType File -Path `$env:TEMP\shutdown_executed" 
+          & ./shuthost_host_agent.exe install --init-system self-extracting-pwsh --shutdown-command="New-Item -ItemType File -Path `$env:TEMP\shutdown_executed"
 
           # Generate direct control (should be up to date with readme invocation)
           powershell -ExecutionPolicy Bypass -File .\shuthost_host_agent_self_extracting.ps1 generate-direct-control -o "shuthost_direct_control.ps1"
@@ -1209,17 +1209,9 @@ jobs:
 
       - *release_image_name
 
-      - name: Extract manual changes
-        id: extract_manual_changes
-        run: |
-          COMMIT_MSG=$(git log --format=%B -1 ${{ github.sha }})
-          if echo "$COMMIT_MSG" | grep -q "^## Changes not tracked in a PR:$"; then
-            MANUAL_CHANGES=$(echo "$COMMIT_MSG" | sed -n '/^## Changes not tracked in a PR:$/,$p' | tail -n +2)
-            echo "manual_changes<<EOF" >> $GITHUB_OUTPUT
-            echo "$MANUAL_CHANGES" >> $GITHUB_OUTPUT
-            echo "EOF" >> $GITHUB_OUTPUT
-          fi
-
+      # The change list lives in CHANGELOG.md, maintained per-PR (see docs/CONTRIBUTING.md).
+      # `generate_release_notes` stays on because the merged-PR list it appends below is the
+      # fallback material for backfilling that entry when the changelog was not maintained.
       - name: Upload binaries to release (create one if not existing)
         uses: &gh-release softprops/action-gh-release@v3
         with:
@@ -1237,8 +1229,9 @@ jobs:
 
             Also available as `:latest` (as long as it's the latest release).
 
-            ## Changes without a PR:
-            ${{ steps.extract_manual_changes.outputs.manual_changes }}
+            📝 **Changes:** see [`CHANGELOG.md`](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/CHANGELOG.md)
+            for the `${{ github.ref_name }}` entry. The PR list GitHub appends below is not the official
+            change list; it only covers changes that went through a pull request.
 
   release-branch:
     name: Upload Release Binaries (branch)

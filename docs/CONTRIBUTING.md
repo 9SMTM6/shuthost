@@ -213,10 +213,22 @@ This will create a new migration file in `coordinator/migrations` with the given
 
 Persistence notes and the coordinator's DB behavior are described in the top-level README; please read that section before developing or testing DB-related features.
 
+## Changelog
+
+[`CHANGELOG.md`](../CHANGELOG.md) is the source of truth for what changed in a release. The [releases page](https://github.com/9SMTM6/shuthost/releases) holds the artifacts and a CI-generated list of merged PRs.
+
+- Add the bullet under `## [Unreleased]` in the same PR that makes the change.
+- Include user relevantr changes that never had a PR (quick fixes, dependency bumps, CI work).
+- One bullet per user-visible change, worded for whoever reads the release rather than whoever wrote the diff; fold several PRs into one bullet when they form a single change. Link a PR when it helps the reader.
+- Newest first, `## [x.y.z] - YYYY-MM-DD`.
+
+Tagging a version renames `## [Unreleased]` to `## [x.y.z] - <date>` and drops a fresh empty one above it.
+
 ## How to Contribute
 1. Fork the repository and create your branch from `main`.
 2. Make your changes, ensuring all tests and lints pass.
-3. Submit a pull request with a clear description of your changes.
+3. Add a bullet under `## [Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md) (see [Changelog](#changelog)).
+4. Submit a pull request with a clear description of your changes.
 
 ## Code of Conduct
 Please be respectful and constructive in all interactions.
