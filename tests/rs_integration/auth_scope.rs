@@ -9,7 +9,9 @@ use reqwest::{Client, StatusCode, header, redirect};
 use secrecy::SecretString;
 use shuthost_common::create_signed_message;
 
-use crate::common::{KillOnDrop, get_free_port, spawn_coordinator_with_config, wait_for_listening};
+use crate::common::{
+    CoordinatorGuard, get_free_port, spawn_coordinator_with_config, wait_for_listening,
+};
 
 const TOKEN: &str = "testtoken123";
 const CLIENT_ID: &str = "test-client";
@@ -17,7 +19,7 @@ const CLIENT_SECRET: &str = "clientsecret";
 const HOST: &str = "testhost";
 
 /// Spawn a coordinator with token auth, one (agent-less) host, and one m2m client.
-async fn spawn_token_auth_coordinator() -> (u16, KillOnDrop) {
+async fn spawn_token_auth_coordinator() -> (u16, CoordinatorGuard) {
     let port = get_free_port();
     let host_port = get_free_port();
     let child = spawn_coordinator_with_config(

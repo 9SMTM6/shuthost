@@ -1,9 +1,11 @@
 use reqwest::{Client, header, redirect};
 
-use crate::common::{KillOnDrop, get_free_port, spawn_coordinator_with_config, wait_for_listening};
+use crate::common::{
+    CoordinatorGuard, get_free_port, spawn_coordinator_with_config, wait_for_listening,
+};
 
 /// Convenience: spawn a coordinator configured to use token auth.
-pub(crate) fn spawn_coordinator_with_token(port: u16, token: &str) -> KillOnDrop {
+pub(crate) fn spawn_coordinator_with_token(port: u16, token: &str) -> CoordinatorGuard {
     let config = format!(
         r#"
     [server]

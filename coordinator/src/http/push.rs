@@ -10,7 +10,7 @@ use tokio::time::sleep;
 use axum::{
     Router,
     extract::{Query, State},
-    http::uri::InvalidUri,
+    http::uri,
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -547,7 +547,7 @@ enum PushSubscriptionError {
     #[error("invalid auth base64: {0}")]
     AuthBase64(base64::DecodeError),
     #[error("invalid endpoint URI: {0}")]
-    Endpoint(InvalidUri),
+    Endpoint(uri::InvalidUri),
 }
 
 /// Constructs a [`WebPushBuilder`] from the raw base64url-encoded fields stored in the database.

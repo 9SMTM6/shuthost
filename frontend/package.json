@@ -33,13 +33,13 @@
     },
     "devDependencies": {
         "@axe-core/playwright": "^4.14.1",
-        "@solidjs/vite-plugin": "^3.0.1",
         "@biomejs/biome": "^2.6.11",
         "@d2lang/d2": "^0.4.0",
         "@playwright/test": "^1.66.0",
+        "@solidjs/vite-plugin": "^3.0.1",
         "@tailwindcss/vite": "^4.3.5",
         "@types/node": "^26.6.12",
-        "vite": "^8.4.2",
+        "vite": "^8.4.3",
         "vite-node": "^6.0.0"
     }
 }

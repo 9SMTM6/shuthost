@@ -11,7 +11,10 @@
 )]
 
 use alloc::sync::Arc;
-use core::{mem::take, time::Duration};
+use core::{
+    mem::{DropGuard, take},
+    time::Duration,
+};
 use std::{
     collections::HashMap,
     env, fs,
@@ -86,46 +89,50 @@ pub(crate) fn get_free_port() -> u16 {
         .port()
 }
 
-/// Guard that kills the coordinator or agent when dropped.
-pub(crate) enum KillOnDrop {
-    Coordinator(task::JoinHandle<()>),
-    Agent {
-        thread: Option<thread::JoinHandle<()>>,
-        port: u16,
-        secret: SecretString,
-    },
+/// Guard that aborts the coordinator task when dropped.
+///
+/// The cleanup is a plain function pointer: it needs nothing from the enclosing
+/// scope, since the handle it aborts is passed in as the guarded value.
+pub(crate) type CoordinatorGuard = DropGuard<task::JoinHandle<()>, fn(task::JoinHandle<()>)>;
+
+/// The host agent process, bundled with what is needed to shut it down cleanly.
+pub(crate) struct AgentProcess {
+    thread: thread::JoinHandle<()>,
+    port: u16,
+    secret: SecretString,
 }
 
-impl Drop for KillOnDrop {
-    fn drop(&mut self) {
-        match *self {
-            KillOnDrop::Coordinator(ref handle) => {
-                handle.abort();
-            }
-            KillOnDrop::Agent {
-                ref mut thread,
-                port,
-                ref secret,
-            } => {
-                // Send abort command to the agent
-                if let Ok(mut stream) = StdTcpStream::connect(("127.0.0.1", port)) {
-                    let signed_message = shuthost_common::create_signed_message(
-                        &CoordinatorMessage::Abort.to_string(),
-                        secret,
-                    );
-                    drop(stream.write_all(signed_message.as_bytes()));
-                }
-                if let Some(handle) = thread.take() {
-                    drop(handle.join());
-                }
-            }
-        }
+/// Guard that kills the host agent when dropped.
+///
+/// See [`kill_agent`] for what happens on drop.
+pub(crate) type AgentGuard = DropGuard<AgentProcess, fn(AgentProcess)>;
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "DropGuard cleanup must match `FnOnce(T)`, so the handle is taken by value even though `abort` only borrows it"
+)]
+fn abort_coordinator(handle: task::JoinHandle<()>) {
+    handle.abort();
+}
+
+fn kill_agent(process: AgentProcess) {
+    let AgentProcess {
+        thread,
+        port,
+        secret,
+    } = process;
+    // Send abort command to the agent
+    if let Ok(mut stream) = StdTcpStream::connect(("127.0.0.1", port)) {
+        let signed_message =
+            shuthost_common::create_signed_message(&CoordinatorMessage::Abort.to_string(), &secret);
+        drop(stream.write_all(signed_message.as_bytes()));
     }
+    drop(thread.join());
 }
 
 /// Spawn the coordinator service from a given config string.
 /// Writes the config to a temp file and spawns the coordinator binary.
-pub(crate) fn spawn_coordinator_with_config(port: u16, config_toml: &str) -> KillOnDrop {
+pub(crate) fn spawn_coordinator_with_config(port: u16, config_toml: &str) -> CoordinatorGuard {
     let tmp = env::temp_dir().join(format!("integration_test_config_{port}.toml"));
     fs::write(&tmp, config_toml).expect("failed to write config");
 
@@ -136,7 +143,7 @@ pub(crate) fn spawn_coordinator_with_config(port: u16, config_toml: &str) -> Kil
 pub(crate) fn spawn_coordinator_with_config_file(
     config_path: &Path,
     broadcast_port: u16,
-) -> KillOnDrop {
+) -> CoordinatorGuard {
     let cli = CoordinatorCli::parse_from([
         "shuthost_coordinator",
         "control-service",
@@ -156,7 +163,7 @@ pub(crate) fn spawn_coordinator_with_config_file(
             .await
             .expect("inner_main failed");
     });
-    KillOnDrop::Coordinator(handle)
+    CoordinatorGuard::new(handle, abort_coordinator)
 }
 
 /// Spawn the host agent in a separate thread with the given secret, listen port,
@@ -166,7 +173,7 @@ pub(crate) fn spawn_host_agent(
     port: u16,
     broadcast_port: u16,
     shutdown_command: &str,
-) -> KillOnDrop {
+) -> AgentGuard {
     let cli = AgentCli::parse_from([
         "shuthost_host_agent",
         "service",
@@ -187,15 +194,18 @@ pub(crate) fn spawn_host_agent(
     let handle = thread::spawn(move || {
         shuthost_host_agent::inner_main(new_cli);
     });
-    KillOnDrop::Agent {
-        thread: Some(handle),
-        port,
-        secret: SecretString::from(secret),
-    }
+    AgentGuard::new(
+        AgentProcess {
+            thread: handle,
+            port,
+            secret: SecretString::from(secret),
+        },
+        kill_agent,
+    )
 }
 
 /// Spawn a test host agent with the given secret and port.
-pub(crate) fn spawn_host_agent_default(secret: &str, port: u16) -> KillOnDrop {
+pub(crate) fn spawn_host_agent_default(secret: &str, port: u16) -> AgentGuard {
     spawn_host_agent(secret, port, port, "")
 }
 

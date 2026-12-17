@@ -13,7 +13,7 @@ use shuthost_coordinator::app::HostState;
 use tokio::time::sleep;
 
 use crate::common::{
-    KillOnDrop, MockWebhookServer, get_free_port, runtime_test_config,
+    CoordinatorGuard, MockWebhookServer, get_free_port, runtime_test_config,
     spawn_coordinator_with_config, spawn_host_agent, spawn_host_agent_default,
     wait_for_agent_ready, wait_for_host_state, wait_for_listening,
 };
@@ -82,7 +82,7 @@ url = "{webhook_url}"
     }
 
     /// Spawn the coordinator with the given config and wait until it is listening.
-    async fn spawn_coord(&self, config: &str) -> KillOnDrop {
+    async fn spawn_coord(&self, config: &str) -> CoordinatorGuard {
         let coord = spawn_coordinator_with_config(self.coord_port, config);
         wait_for_listening(self.coord_port, 5).await;
         coord
