@@ -32,17 +32,60 @@ pub enum Command {
     /// Install the coordinator service to start on boot.
     Install(install::Args),
 
-    /// Serve only static assets for demo mode (no backend, no state).
+    /// Serve the static demo `WebUI` (internal tooling — not a user-facing server).
+    ///
+    /// This exists for two consumers: `scripts/build-gh-pages.sh`, which exports a
+    /// static copy to GitHub Pages, and the Playwright suite, which runs it to
+    /// exercise the Demo Web UI.
+    ///
+    /// Run `control-service` for anything real.
+    #[command(after_help = "SUBPATH is required; the app is served only under that prefix.")]
     DemoService {
         #[arg(long, default_value = "8080")]
         port: u16,
         #[arg(long, default_value = "0.0.0.0")]
         bind: String,
-        /// Subpath where the demo is hosted (e.g. "/shuthost").
-        /// Defaults to `/` and is a positional argument.
-        #[arg(default_value = "/")]
+        /// Path prefix the demo is mounted at, e.g. "/shuthost".
+        ///
+        /// Must start with "/", use only [A-Za-z0-9_-] segments joined by single
+        /// slashes, and carry no trailing slash.
+        #[arg(value_parser = parse_demo_subpath)]
         subpath: String,
     },
+}
+
+/// Validate a `demo-service` mount prefix.
+///
+/// This is the single point of truth for the spelling. The frontend reads the
+/// value back out of the data island and prefixes every href with it, so it
+/// asserts this same shape rather than repairing it
+/// (`sanitizeDemoSubpath` in `frontend/src/helpers/demo.ts`).
+fn parse_demo_subpath(raw: &str) -> Result<String, String> {
+    let Some(body) = raw.strip_prefix('/') else {
+        return Err(format!("`{raw}` must start with `/`"));
+    };
+
+    if body.is_empty() {
+        return Err(
+            "the demo cannot mount at `/`: it is served only under the given prefix".to_owned(),
+        );
+    }
+
+    let canonical = body.split('/').all(|segment| {
+        !segment.is_empty()
+            && segment
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+    });
+
+    if canonical {
+        return Ok(raw.to_owned());
+    }
+
+    Err(format!(
+        "`{raw}` must be `/`-separated segments of [A-Za-z0-9_-], with no empty \
+         segment and no trailing slash"
+    ))
 }
 
 /// Arguments for the control service command.

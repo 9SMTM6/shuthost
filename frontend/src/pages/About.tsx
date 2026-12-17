@@ -1,7 +1,8 @@
 import { Title } from '@solidjs/meta';
-import { createResource, For, Match, Suspense, Switch } from 'solid-js';
+import { createMemo, For, Loading, Match, Switch } from 'solid-js';
 import { buildData } from '../helpers/dataIslands';
 import { demoSubpath } from '../helpers/demo';
+import { sub } from '../helpers/routes';
 import { apiFetch, safeExternalUrl } from '../helpers/utils';
 import type { AnyComponent } from '../helpers/utils/solid';
 import { Footer } from '../sharedComponents/Footer';
@@ -51,7 +52,9 @@ const fetchDeps = async (): Promise<DepsResult> => {
 };
 
 export const AboutPage = (() => {
-    const [deps] = createResource(fetchDeps);
+    // An async computation replaces 1.x `createResource`; `<Loading>` owns the
+    // first-read fallback that `<Suspense>` used to render.
+    const deps = createMemo(fetchDeps);
 
     return (
         <>
@@ -109,7 +112,7 @@ export const AboutPage = (() => {
                         >
                             Open Source Dependencies
                         </h2>
-                        <Suspense
+                        <Loading
                             fallback={
                                 <p class="mx-4 mb-4 text-sm text-[#616161] dark:text-[#9d9d9d]">
                                     Loading…
@@ -117,10 +120,10 @@ export const AboutPage = (() => {
                             }
                         >
                             <Switch>
-                                <Match when={deps()?.kind === 'unauthorized'}>
+                                <Match when={deps().kind === 'unauthorized'}>
                                     <p class="mx-4 mb-4 text-sm text-[#616161] dark:text-[#9d9d9d]">
                                         <a
-                                            href="/login"
+                                            href={sub('/login')}
                                             class="link font-medium"
                                         >
                                             Log in
@@ -141,7 +144,7 @@ export const AboutPage = (() => {
 
                                 <Match
                                     when={
-                                        deps()?.kind === 'error'
+                                        deps().kind === 'error'
                                             ? (deps() as Extract<
                                                   DepsResult,
                                                   { kind: 'error' }
@@ -159,7 +162,7 @@ export const AboutPage = (() => {
 
                                 <Match
                                     when={
-                                        deps()?.kind === 'ok'
+                                        deps().kind === 'ok'
                                             ? (
                                                   deps() as Extract<
                                                       DepsResult,
@@ -314,7 +317,7 @@ export const AboutPage = (() => {
                                     )}
                                 </Match>
                             </Switch>
-                        </Suspense>
+                        </Loading>
                     </section>
                 </section>
             </main>

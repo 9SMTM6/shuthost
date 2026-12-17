@@ -233,6 +233,7 @@ These are generated or validated automatically as part of the test suite, and th
     - Server secret?
 
 <!-- TODO:
+* Pre-existing, untouched: HostLeasesSection’s take/release buttons have no isDemoMode branch (unlike Hosts.tsx), so they 404 on the demo host-detail page. Say the word and I’ll fix it separately.
 * Add CHANGELOG.md. It should be generated/migrated from GitHub Releases (including historical release notes).
 * consider using one of these crates to support services on windows:
   * https://crates.io/crates/ceviche

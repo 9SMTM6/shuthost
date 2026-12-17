@@ -10,6 +10,8 @@ after that is recorded by hand, as described in the [contributing guidelines](do
 
 ## [Unreleased]
 
+- the frontend now runs on Solid 2 and peers. During the migration we found an fixed an issue: 
+  - The host detail page's "Agent version" / "Init system" / "Last online" / hooks fields no longer freeze at first render, so they now follow live coordinator updates.
 - coordinator binaries are no longer published for Intel macOS: GitHub's macOS runner pool is currently short on capacity, and this drops long running macOS jobs, so Darwin *coordinators* are now Apple Silicon only. The Intel macOS host agent is unaffected — it is still built and embedded into the coordinator, so Intel Macs still work fine as controlled hosts. If you actually run the coordinator on an Intel Mac, please open an issue and say so; the assumption behind this change is that nobody does.
 - `CHANGELOG.md` is now the source of truth for what changed in a release, with history backfilled to **1.2.0**. GitHub release notes carry the artifacts plus the generated PR list, which is a checklist for missed entries rather than the change list, and the `## Changes not tracked in a PR:` commit-message block the release job used to read is gone.
 - persisted timestamps in the coordinator database are normalized to SQLite's native UTC form (`YYYY-MM-DD HH:MM:SS`), which drops subsecond precision; a migration rewrites existing rows on upgrade, while the API keeps serving RFC 3339. Done by moving from `chrono` to the `time` crate.

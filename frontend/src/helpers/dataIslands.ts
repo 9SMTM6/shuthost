@@ -15,12 +15,27 @@ const serverDataChecks = is.object({
     dbEnabled: is.boolean,
 } as const);
 
+/**
+ * Placeholder the prerender puts where the document's base URL belongs.
+ *
+ * `render_ui_html` (`coordinator/src/http/assets.rs`) substitutes it over both
+ * this island and the prerendered body — to nothing for the real coordinator, to
+ * the demo's mount for the demo server — so baked links and template assets
+ * resolve under one prefix without the static export rewriting anything.
+ */
+export const BASE_URL_TOKEN = '{ base_url }';
+
 type ServerData = Infer<typeof serverDataChecks>;
 
 const loadServerData = (): ServerData => {
     if (typeof document === 'undefined') {
-        // SSR context (generate-pages.tsx via vite-node) — no data needed for static rendering.
-        return {} as ServerData;
+        // Prerender (prerender.tsx via vite-node): no island exists to read, so
+        // report the substitution token, the same placeholder treatment
+        // `buildData` gives the asset hashes. Its presence also marks demo mode,
+        // which is what the shell wants — it renders no banner and fetches
+        // nothing — and the coordinator resolves the token for the one island it
+        // does substitute in.
+        return { demoSubpath: BASE_URL_TOKEN } as ServerData;
     }
     const el = document.getElementById('server-data');
     if (!el?.textContent) throw new Error('Missing #server-data element');
@@ -36,7 +51,8 @@ const loadServerData = (): ServerData => {
  * `demoSubpath`:
  * Demo mode is encoded by presence of this field.
  * - `undefined` => normal mode
- * - `string` => demo mode (optional base subpath).
+ * - `string` => demo mode, mounted at that prefix (or `''` at the document root,
+ *   as the Vite dev entry reports).
  */
 export const serverData = loadServerData();
 

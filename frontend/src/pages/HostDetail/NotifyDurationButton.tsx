@@ -1,5 +1,11 @@
-import { Bell, BellOff, BellRing, LoaderCircle, RefreshCw } from 'lucide-solid';
-import { createSignal, Match, onMount, Show, Switch } from 'solid-js';
+import {
+    Bell,
+    BellOff,
+    BellRing,
+    LoaderCircle,
+    RefreshCw,
+} from '@lucide/solid';
+import { createSignal, Match, onSettled, Show, Switch } from 'solid-js';
 import {
     checkHostOnlineForSubscription,
     subscribeToHostOnlineFor,
@@ -39,30 +45,38 @@ export const NotifyDurationButton = ((props: {
     const [oneshotSuccess, setOneshotSuccess] = createSignal(false);
     const [oneshotError, setOneshotError] = createSignal<string | null>(null);
 
-    onMount(async () => {
-        try {
-            const durationSecs = await checkHostOnlineForSubscription(
-                props.hostname,
-            );
-            if (durationSecs != null) {
-                let unit: DurationUnit = 'minutes';
-                let value = durationSecs / 60;
-                if (durationSecs % 86400 === 0) {
-                    unit = 'days';
-                    value = durationSecs / 86400;
-                } else if (durationSecs % 3600 === 0) {
-                    unit = 'hours';
-                    value = durationSecs / 3600;
+    // `onSettled` replaces `onMount`. The callback must not return the promise
+    // (a return value is taken as cleanup), so the lookup is fire-and-forget.
+    onSettled(() => {
+        void (async () => {
+            try {
+                const durationSecs = await checkHostOnlineForSubscription(
+                    props.hostname,
+                );
+                if (durationSecs != null) {
+                    let unit: DurationUnit = 'minutes';
+                    let value = durationSecs / 60;
+                    if (durationSecs % 86400 === 0) {
+                        unit = 'days';
+                        value = durationSecs / 86400;
+                    } else if (durationSecs % 3600 === 0) {
+                        unit = 'hours';
+                        value = durationSecs / 3600;
+                    }
+                    setUnit(unit);
+                    setDuration(value);
+                    setPermanentSub({
+                        subscribed: true,
+                        duration: value,
+                        unit,
+                    });
+                } else {
+                    setPermanentSub({ subscribed: false });
                 }
-                setUnit(unit);
-                setDuration(value);
-                setPermanentSub({ subscribed: true, duration: value, unit });
-            } else {
+            } catch {
                 setPermanentSub({ subscribed: false });
             }
-        } catch {
-            setPermanentSub({ subscribed: false });
-        }
+        })();
     });
 
     const handleUnitChange = (newUnit: DurationUnit) => {

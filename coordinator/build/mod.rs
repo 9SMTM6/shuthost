@@ -68,6 +68,7 @@ fn main() -> eyre::Result<()> {
     // independent of the other build steps.
     println!("{ON_CHANGE}/package.json");
     println!("{ON_CHANGE}/src/index.tsx");
+    println!("{ON_CHANGE}/src/router.ts");
     println!("{ON_CHANGE}/src/sharedComponents");
     println!("{ON_CHANGE}/src/pages");
     println!("{ON_CHANGE}/src/helpers");
@@ -90,8 +91,8 @@ fn main() -> eyre::Result<()> {
     println!("{ON_CHANGE}/build-diagrams.ts");
     let build_diagrams = tasks::spawn("build-diagrams", || pnpm::run("build:diagrams"));
 
-    println!("{ON_CHANGE}/src/prerender.tsx");
-    println!("{ON_CHANGE}/src/vite.config.ssr.ts");
+    println!("{ON_CHANGE}/prerender.tsx");
+    println!("{ON_CHANGE}/vite.config.ssr.ts");
     let prerender = tasks::spawn("build-prerender", || pnpm::run("build:prerender"));
 
     println!("{ON_CHANGE}/src/generated/favicon.svg");

@@ -1,6 +1,6 @@
-import { Check, Copy } from 'lucide-solid';
+import { Check, Copy } from '@lucide/solid';
+import type { JSX } from '@solidjs/web';
 import { createSignal, onCleanup } from 'solid-js';
-import type { JSX } from 'solid-js/h/jsx-runtime';
 import { serverData } from '../helpers/dataIslands';
 import type { AnyComponent } from '../helpers/utils/solid';
 
@@ -45,11 +45,12 @@ export type CopyableCodeBlockProps = {
     id: string;
     value: string;
     label?: string;
-    classList?: JSX.ClassList;
+    /** Extra classes for the container. Solid 2 folds `classList` into `class`. */
+    class?: JSX.ClassValue;
 };
 
 export const CopyableCodeBlock = ((props: CopyableCodeBlockProps) => (
-    <div class="code-container" classList={props.classList}>
+    <div class={['code-container', props.class]}>
         <CopyButton targetId={props.id} label={props.label ?? 'Copy'} />
         <code
             id={props.id}
@@ -77,7 +78,7 @@ export const CopyableInstallCommand = ((props: CopyableInstallCommandProps) => (
             id={props.id}
             value={props.command}
             label="Copy install command"
-            classList={{ 'py-2': true }}
+            class={{ 'py-2': true }}
         />
     </>
 )) satisfies AnyComponent;

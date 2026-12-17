@@ -1,11 +1,14 @@
-import { A, useLocation, useNavigate } from '@solidjs/router';
-import { LogOut } from 'lucide-solid';
-import type { JSX, ParentProps } from 'solid-js';
+import { LogOut } from '@lucide/solid';
+import { useLocation, useNavigate } from '@solidjs/router';
+import type { JSX } from '@solidjs/web';
+import type { ParentProps } from 'solid-js';
 import { createSignal, Show } from 'solid-js';
 import { authStatus } from '../helpers/apis/authState';
 import { type AuthMode, buildData, serverData } from '../helpers/dataIslands';
 import { demoSubpath, isDemoMode } from '../helpers/demo';
+import { sub } from '../helpers/routes';
 import type { AnyComponent } from '../helpers/utils/solid';
+import type { LegalAppRoutes } from '../router';
 
 const TAB_LABELS = {
     architecture: 'Docs',
@@ -21,7 +24,7 @@ const TAB_ROUTES = {
     architecture: '/docs',
     hosts: '/hosts',
     clients: '/clients',
-} as const satisfies Record<TabId, string>;
+} as const satisfies Record<TabId, LegalAppRoutes>;
 
 /**
  * Shared header shell: branded bar with logo. Pass children to add content
@@ -32,14 +35,14 @@ const HeaderShell = ((
     props: ParentProps<{ topBanner?: JSX.Element; leftExtra?: JSX.Element }>,
 ) => {
     const logoHref = () =>
-        authStatus() === 'unauthenticated' ? '/login' : '/';
+        sub(authStatus() === 'unauthenticated' ? '/login' : '/');
     return (
         <header class="bg-white dark:bg-[#1e1e1e] shadow-md">
             {props.topBanner}
             <div class="max-w-full mx-auto px-4 sm:px-6 lg:px-8">
                 <div class="flex items-center justify-between h-(--header-height)">
                     {props.leftExtra}
-                    <A href={logoHref()} class="flex items-center gap-4">
+                    <a href={logoHref()} class="flex items-center gap-4">
                         <img
                             src={`${demoSubpath}/favicon.${encodeURIComponent(
                                 buildData.svgHashes['favicon'] ?? '',
@@ -50,7 +53,7 @@ const HeaderShell = ((
                         <h1 class="text-xl sm:text-2xl font-semibold text-black dark:text-[#cccccc]">
                             ShutHost
                         </h1>
-                    </A>
+                    </a>
                     {props.children}
                 </div>
             </div>
@@ -107,18 +110,17 @@ export const Header = (() => {
     const [mobileMenuOpen, setMobileMenuOpen] = createSignal(false);
 
     const activateTab = (tabId: TabId) => {
-        navigate(TAB_ROUTES[tabId], { scroll: false });
+        navigate(sub(TAB_ROUTES[tabId]), { scroll: false });
         setMobileMenuOpen(false);
     };
 
     const TabButton = ((tabProps: { tabId: TabId }) => (
         <button
             type="button"
-            class="tab"
-            classList={{ active: activeTab() === tabProps.tabId }}
+            class={['tab', { active: activeTab() === tabProps.tabId }]}
             data-tab-content={tabProps.tabId}
             role="tab"
-            aria-selected={activeTab() === tabProps.tabId}
+            aria-selected={activeTab() === tabProps.tabId ? 'true' : 'false'}
             id={`tab-${tabProps.tabId}`}
             onClick={() => activateTab(tabProps.tabId)}
         >
@@ -152,10 +154,13 @@ export const Header = (() => {
                 leftExtra={
                     <button
                         type="button"
-                        class="hamburger md:hidden"
-                        classList={{ open: mobileMenuOpen() }}
+                        class={[
+                            'hamburger',
+                            'md:hidden',
+                            { open: mobileMenuOpen() },
+                        ]}
                         aria-label="Toggle menu"
-                        aria-expanded={mobileMenuOpen()}
+                        aria-expanded={mobileMenuOpen() ? 'true' : 'false'}
                         onClick={() => setMobileMenuOpen((o) => !o)}
                     >
                         <span class="hamburger-line" />
@@ -166,8 +171,7 @@ export const Header = (() => {
             >
                 <div class="flex items-center gap-2">
                     <div
-                        class="nav-tabs"
-                        classList={{ open: mobileMenuOpen() }}
+                        class={['nav-tabs', { open: mobileMenuOpen() }]}
                         role="tablist"
                         aria-label="Main tabs"
                     >

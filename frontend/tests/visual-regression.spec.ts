@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { DEMO_SUBPATH } from './backend-utils';
 import {
     expand_and_sanitize_host_install,
     getBaseUrl,
@@ -160,7 +161,8 @@ test.describe('OIDC login', () => {
 });
 
 test.describe('demo mode', () => {
-    const base = getBaseUrl('demo');
+    // The demo coordinator serves only under its mount.
+    const base = `${getBaseUrl('demo')}${DEMO_SUBPATH}`;
     test('main page', async ({ page }) => {
         await page.goto(`${base}/`);
         await page.waitForLoadState('networkidle');

@@ -1,6 +1,15 @@
 #!/bin/sh
 # GitHub Actions pipeline: Build static demo for GitHub Pages
 # This script builds the demo, snapshots the HTML, and infers/copies required assets.
+#
+# It drives `coordinator demo-service`, which is internal tooling for this script
+# and the Playwright suite — not a user-facing server (see its `--help`).
+#
+# The two are coupled: the document this script snapshots gets its asset URLs from
+# the coordinator, which substitutes the `{ base_url }` token at render time. An
+# older binary serves those URLs root-relative and does not mount the prefix, so
+# the fetches below would come back as the SPA shell. `fetch` detects that and
+# fails; change the script and the coordinator in the same release.
 
 set -e
 
@@ -41,7 +50,7 @@ rm -rf "$export_dir"
 
 # Build and run demo service
 binary=""
-subpath="/"
+subpath=""
 for arg in "$@"; do
     case $arg in
         --provided-binary=*)
@@ -78,22 +87,47 @@ mkdir -p $export_dir
 
 base_url=http://localhost:$port
 
-# Function to fetch downloadable files
+# Fetch one URL the demo server serves, saving it flat under the export root.
+#
+# Every request carries the mount: the rendered document references its own assets
+# prefixed (the coordinator substitutes the `{ base_url }` token at render time),
+# and the demo server serves the app only under that prefix. The saved path drops
+# it again, because GitHub Pages strips the project prefix when it resolves those
+# same URLs against this artifact.
 fetch() {
     path="$1"
-    mkdir -p "$(dirname "$export_dir/$path")"
 
-    if [ "${path#/}" != "$path" ]; then
-        url="$base_url$path"
-    else
-        url="$base_url/$path"
-    fi
+    case "$path" in
+        "$subpath"/*) rel="${path#"$subpath"/}" ;;
+        *)
+            echo "error: $path is outside the mounted prefix $subpath" >&2
+            exit 1
+            ;;
+    esac
 
-    curl -fsSL "$url" -o "$export_dir/${path#/}"
+    mkdir -p "$(dirname "$export_dir/$rel")"
+
+    ctype="$(curl -fsSL "$base_url$path" -o "$export_dir/$rel" -w '%{content_type}')"
+
+    # The demo answers any unmatched path with the SPA shell, so against a binary
+    # too old to know about the mount every asset here would silently become that
+    # HTML. Fail loudly instead of publishing a site whose scripts do not load.
+    case "$rel" in
+        *.*)
+            case "$ctype" in
+                text/html*)
+                    echo "error: $path came back as text/html, not an asset ($ctype)" >&2
+                    echo "       This binary does not mount the demo at $subpath;" >&2
+                    echo "       the export script and the coordinator must change together." >&2
+                    exit 1
+                    ;;
+            esac
+            ;;
+    esac
 }
 
 # Fetch demo SPA HTML
-fetch "hosts"
+fetch "$subpath/hosts"
 
 # Serve SPA as 404.html so GitHub Pages serves the SPA for all deep-link paths
 # (e.g. /hosts, /clients, /docs) that are handled by the client-side router.
@@ -101,7 +135,9 @@ root_html="$export_dir/404.html"
 
 mv "$export_dir/hosts" "$root_html"
 
-# Infer and fetch assets from demo server (root-relative paths, before rewriting links)
+# Infer and fetch the assets the document references. They already carry the
+# mount, so there is nothing to rewrite: what the browser will request is what we
+# fetch, and Pages will serve it at the same prefixed URL.
 grep -Eo '(src|href)="(/[^"]*)"' "$root_html" | \
     sed -E 's/^(src|href)="//;s/"$//' | \
     while read asset; do
@@ -113,18 +149,14 @@ grep -Eo '(src|href)="(/[^"]*)"' "$root_html" | \
         fetch "$asset"
     done
 
-# Rewrite root-relative links to include subpath (required for GitHub Pages deployment at a subpath)
-sed -i "s|href=\"/\([^\"]*\)\"|href=\"${subpath}\1\"|g" "$root_html"
-sed -i "s|src=\"/\([^\"]*\)\"|src=\"${subpath}\1\"|g" "$root_html"
-
 # Fetch dynamically loaded API data (not discoverable via HTML attribute scraping)
 echo "Fetching API data..."
 
-fetch "api/dependency-data.json"
+fetch "$subpath/api/dependency-data.json"
 
 # Fetch service worker script explicitly (not in HTML as a src/href attribute).
 echo "Fetching service worker..."
-fetch "sw.js"
+fetch "$subpath/sw.js"
 
 # Fetch downloadable files (installers, scripts, binaries)
 echo "Fetching downloadable files..."
@@ -133,12 +165,12 @@ agent_dir="$export_dir/download/host_agent"
 mkdir -p $agent_dir
 
 # Installers and scripts
-fetch "download/host_agent_installer.sh"
-fetch "download/host_agent_installer.ps1"
-fetch "download/client_installer.sh"
-fetch "download/client_installer.ps1"
-fetch "download/shuthost_client.sh"
-fetch "download/shuthost_client.ps1"
+fetch "$subpath/download/host_agent_installer.sh"
+fetch "$subpath/download/host_agent_installer.ps1"
+fetch "$subpath/download/client_installer.sh"
+fetch "$subpath/download/client_installer.ps1"
+fetch "$subpath/download/shuthost_client.sh"
+fetch "$subpath/download/shuthost_client.ps1"
 
 # Function to fetch agent binaries with proper error handling
 fetch_agent() {
@@ -146,12 +178,23 @@ fetch_agent() {
     mkdir -p "$(dirname "$agent_dir/$path")"
     tmpfile="$agent_dir/$path.tmp"
 
-    if curl -fsSL "$base_url/download/host_agent/$path" -o "$tmpfile"; then
-        mv "$tmpfile" "$agent_dir/$path"
-    else
+    # `-f` turns the 404 of a non-embedded agent into a skip. A 200 that is the
+    # SPA shell means this binary does not know the mount; saving that as an
+    # executable would be worse than reporting the agent as missing.
+    ctype="$(curl -fsSL "$base_url$subpath/download/host_agent/$path" \
+        -o "$tmpfile" -w '%{content_type}')" || {
         rm -f "$tmpfile"
         echo "$path agent not available"
-    fi
+        return
+    }
+    case "$ctype" in
+        text/html*)
+            rm -f "$tmpfile"
+            echo "$path agent not available (came back as the SPA shell)"
+            return
+            ;;
+    esac
+    mv "$tmpfile" "$agent_dir/$path"
 }
 
 # Host agent binaries (only fetch if they exist)

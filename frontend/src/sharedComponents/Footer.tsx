@@ -1,16 +1,17 @@
-import { A } from '@solidjs/router';
-import { createResource, Show } from 'solid-js';
+import { createMemo, Loading, Show } from 'solid-js';
 import { authStatus } from '../helpers/apis/authState';
 import { buildData } from '../helpers/dataIslands';
 import { demoSubpath, isDemoMode } from '../helpers/demo';
+import { sub } from '../helpers/routes';
 import { apiFetch, safeExternalUrl } from '../helpers/utils';
 import type { AnyComponent } from '../helpers/utils/solid';
 
 type LatestRelease = { tag_name: string; url: string };
 
 export const Footer = (() => {
-    // re-runs the fetch when authStatus changes
-    const [latest] = createResource(authStatus, async () => {
+    const latest = createMemo(async () => {
+        // re-run the fetch when the auth state changes
+        authStatus();
         if (isDemoMode) return null; // Skip in demo mode
 
         try {
@@ -39,25 +40,29 @@ export const Footer = (() => {
                 <wbr />
                 <span class="whitespace-nowrap"> v{buildData.version}</span>
             </a>
-            <Show when={latest()}>
-                {(release) => (
-                    <>
-                        <span aria-hidden="true"> · </span>
-                        <a
-                            href={safeExternalUrl(release().url)}
-                            rel="external"
-                            class="link"
-                        >
-                            ↑ {release().tag_name}
-                        </a>
-                    </>
-                )}
-            </Show>
+            {/* Pending renders nothing, matching the 1.x resource's initial
+                undefined value — the prerendered shell stays link-free. */}
+            <Loading>
+                <Show when={latest()}>
+                    {(release) => (
+                        <>
+                            <span aria-hidden="true"> · </span>
+                            <a
+                                href={safeExternalUrl(release().url)}
+                                rel="external"
+                                class="link"
+                            >
+                                ↑ {release().tag_name}
+                            </a>
+                        </>
+                    )}
+                </Show>
+            </Loading>
             <span aria-hidden="true"> | </span>
             <wbr />
-            <A href="/about" class="link font-medium whitespace-nowrap">
+            <a href={sub('/about')} class="link font-medium whitespace-nowrap">
                 About &amp; Licenses
-            </A>
+            </a>
         </footer>
     );
 }) satisfies AnyComponent;

@@ -1,4 +1,4 @@
-import { createStore, produce } from 'solid-js/store';
+import { createStore } from 'solid-js';
 import { serverData } from './dataIslands';
 import { type Infer, is, validateDataAsync } from './utils/assertData';
 
@@ -202,49 +202,51 @@ export const applyTypedMessage = (message: WsMessage) => {
                     `serverData.dbEnabled (${serverData.dbEnabled}) disagrees with received dbData status (${message.payload.dbData.status})`,
                 );
             }
-            setState(message.payload);
+            setState((s) => {
+                Object.assign(s, message.payload);
+            });
             break;
         }
         case 'HostStatus':
-            setState('statusMap', message.payload);
+            setState((s) => {
+                s.statusMap = message.payload;
+            });
             break;
         case 'ConfigChanged':
-            setState('hosts', message.payload.hosts);
-            setState('clients', message.payload.clients);
-            setState('hostConfigMap', message.payload.hostConfigMap);
+            setState((s) => {
+                s.hosts = message.payload.hosts;
+                s.clients = message.payload.clients;
+                s.hostConfigMap = message.payload.hostConfigMap;
+            });
             break;
         case 'LeaseUpdate':
-            setState(
-                produce((s) => {
-                    s.leaseMap[message.payload.host] = message.payload.leases;
-                }),
-            );
+            setState((s) => {
+                s.leaseMap[message.payload.host] = message.payload.leases;
+            });
             break;
         case 'ClientStats':
-            setState(
-                produce((s: AppState) => {
-                    if (s.dbData.status === 'available') {
-                        for (const [clientId, stats] of Object.entries(
-                            message.payload,
-                        )) {
-                            s.dbData.payload.clientStats[clientId] = stats;
-                        }
+            setState((s: AppState) => {
+                if (s.dbData.status === 'available') {
+                    for (const [clientId, stats] of Object.entries(
+                        message.payload,
+                    )) {
+                        s.dbData.payload.clientStats[clientId] = stats;
                     }
-                }),
-            );
+                }
+            });
             break;
         case 'HostStats':
-            setState(
-                produce((s: AppState) => {
-                    if (s.dbData.status === 'available') {
-                        s.dbData.payload.hostStats[message.payload.host] =
-                            message.payload.stats;
-                    }
-                }),
-            );
+            setState((s: AppState) => {
+                if (s.dbData.status === 'available') {
+                    s.dbData.payload.hostStats[message.payload.host] =
+                        message.payload.stats;
+                }
+            });
             break;
         case 'OperationFailed':
-            setState('operationFailures', message.payload);
+            setState((s) => {
+                s.operationFailures = message.payload;
+            });
             break;
         default: {
             const _exhaustive: never = message;

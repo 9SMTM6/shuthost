@@ -145,9 +145,8 @@ pub(crate) enum UiMode<'params> {
         broadcast_port: u16,
         db_enabled: bool,
     },
-    Demo {
-        subpath: &'params str,
-    },
+    /// Static demo mounted at `subpath`.
+    Demo { subpath: &'params str },
 }
 
 /// Holds static server data injected into the UI; this should not contain sensitive data.
@@ -196,7 +195,18 @@ pub(crate) fn render_ui_html(mode: &UiMode<'_>) -> String {
         .expect("UiServerData serialization should not fail")
         .replace("</", r"<\/");
 
-    include_utf8_asset!("generated/index.html").replace("{ server_data }", &server_data)
+    // The template and the prerendered body spell every URL `{ base_url }/…`.
+    // The demo is mounted under its prefix; the real coordinator serves from the
+    // document root, where the token substitutes to nothing and the URLs come
+    // out exactly as written.
+    let base_url = match *mode {
+        UiMode::Normal { .. } => "",
+        UiMode::Demo { subpath } => subpath,
+    };
+
+    include_utf8_asset!("generated/index.html")
+        .replace("{ base_url }", base_url)
+        .replace("{ server_data }", &server_data)
 }
 
 /// Serves the main HTML template, injecting dynamic content.

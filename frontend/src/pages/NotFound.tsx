@@ -1,5 +1,5 @@
 import { Title } from '@solidjs/meta';
-import { A } from '@solidjs/router';
+import { sub } from '../helpers/routes';
 import type { AnyComponent } from '../helpers/utils/solid';
 import { Footer } from '../sharedComponents/Footer';
 import { SimpleHeader } from '../sharedComponents/Header';
@@ -24,12 +24,12 @@ export const NotFoundPage = (() => {
                     <p class="text-gray-500 dark:text-gray-500">
                         The page you're looking for doesn't exist.
                     </p>
-                    <A
-                        href="/"
+                    <a
+                        href={sub('/')}
                         class="mt-4 rounded bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600"
                     >
                         Go to Home
-                    </A>
+                    </a>
                 </section>
             </main>
             <Footer />

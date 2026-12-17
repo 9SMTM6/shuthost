@@ -59,6 +59,7 @@ export const baseConfig = {
                 'pwa-installability.spec.ts',
                 'aria-snapshots.spec.ts',
                 'visual-regression.spec.ts',
+                'demo.spec.ts',
             ],
             use: { ...devices['Desktop Chrome HiDPI'], colorScheme: 'dark' },
         },

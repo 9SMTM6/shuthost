@@ -1,4 +1,4 @@
-import { Power, PowerOff } from 'lucide-solid';
+import { Power, PowerOff } from '@lucide/solid';
 import { For, Show } from 'solid-js';
 import {
     type ClientLease,

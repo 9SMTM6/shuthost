@@ -1,7 +1,8 @@
 import { Title } from '@solidjs/meta';
-import { A, useParams } from '@solidjs/router';
+import { useParams } from '@solidjs/router';
 import { Match, Show, Switch } from 'solid-js';
 import { type OperationFailure, state } from '../../helpers/appStore';
+import { sub } from '../../helpers/routes';
 import type { AnyComponent } from '../../helpers/utils/solid';
 import { AppLayout } from '../../sharedComponents/App';
 import { HostStatusBadge } from '../../sharedComponents/HostStatusBadge';
@@ -49,8 +50,8 @@ export const HostDetailPage = (() => {
                     </div>
                 </Match>
                 <Match when={!isLoading() && isKnown()}>
-                    <A
-                        href="/hosts"
+                    <a
+                        href={sub('/hosts')}
                         aria-label={`Back to hosts list — currently viewing ${hostname()}`}
                         class="group flex items-center gap-3 mb-6 flex-wrap hover:opacity-80 transition-opacity cursor-pointer"
                     >
@@ -62,7 +63,7 @@ export const HostDetailPage = (() => {
                         <OperationFailureBadge
                             failure={state.operationFailures[hostname()]}
                         />
-                    </A>
+                    </a>
 
                     <NotificationSection
                         hostname={hostname()}

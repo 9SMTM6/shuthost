@@ -1,5 +1,5 @@
-import { Bell, BellOff, LoaderCircle } from 'lucide-solid';
-import { createSignal, Match, onMount, Show, Switch } from 'solid-js';
+import { Bell, BellOff, LoaderCircle } from '@lucide/solid';
+import { createSignal, Match, onSettled, Show, Switch } from 'solid-js';
 import {
     checkHostOperationFailedSubscription,
     subscribeToHostOperationFailed,
@@ -15,15 +15,12 @@ export const NotifyOperationFailedButton = ((props: { hostname: string }) => {
     const [loading, setLoading] = createSignal(false);
     const [error, setError] = createSignal<string | null>(null);
 
-    onMount(async () => {
-        try {
-            const result = await checkHostOperationFailedSubscription(
-                props.hostname,
-            );
-            setSubscribed(result);
-        } catch {
-            setSubscribed(false);
-        }
+    // `onSettled` replaces `onMount`. The callback must not return the promise
+    // (a return value is taken as cleanup), so the lookup is fire-and-forget.
+    onSettled(() => {
+        checkHostOperationFailedSubscription(props.hostname)
+            .then(setSubscribed)
+            .catch(() => setSubscribed(false));
     });
 
     const handleClick = async () => {

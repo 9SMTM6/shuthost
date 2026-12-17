@@ -29,13 +29,13 @@ export const BACKEND_PATH = process.env['COVERAGE']
     ? '../target/debug/shuthost_coordinator'
     : '../target/release/shuthost_coordinator';
 
-// canonical list of all backend keys including the special demo entry.  Using
-// a single array ensures loops in setup/teardown stay in sync and provides a
+// Canonical list of all backend keys, including the demo entry. Using a single
+// array ensures the loops in setup/teardown stay in sync and provides a
 // convenient typed union.
-// comprehensive list including the special `demo` entry.  having a
-// separate array makes it easy to iterate through all possible backends
-// during setup/teardown.
 export const ALL_CONFIG_KEYS = [...CONFIG_KEYS, 'demo'] as const;
+
+/** The mount `demo-service` is started with, and every demo URL is built from. */
+export const DEMO_SUBPATH = '/demo-subpath';
 
 export type ConfigKey = (typeof ALL_CONFIG_KEYS)[number];
 

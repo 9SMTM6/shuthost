@@ -7,6 +7,7 @@ import {
     BACKEND_PATH,
     type ConfigKey,
     configPathForKey,
+    DEMO_SUBPATH,
     getPidsListeningOnPort,
     killTestBackendProcess,
     startOidcMockServer,
@@ -36,7 +37,7 @@ const globalSetup = async () => {
 
         const args =
             key === 'demo'
-                ? ['demo-service', '--port', String(port)]
+                ? ['demo-service', '--port', String(port), DEMO_SUBPATH]
                 : [
                       'control-service',
                       '--port',
@@ -86,10 +87,6 @@ const globalSetup = async () => {
     const tasks: Promise<void>[] = [];
 
     for (const key of ALL_CONFIG_KEYS) {
-        if (key === 'demo') {
-            tasks.push(startOne('demo'));
-            continue;
-        }
         tasks.push(startOne(key));
     }
 

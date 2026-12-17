@@ -1,5 +1,6 @@
-import { CircleDashed, Crosshair } from 'lucide-solid';
-import { type JSX, Match, Show, Switch } from 'solid-js';
+import { CircleDashed, Crosshair } from '@lucide/solid';
+import type { JSX } from '@solidjs/web';
+import { createMemo, Match, Show, Switch } from 'solid-js';
 import type {
     HostConfig,
     HostHookConfig,
@@ -126,18 +127,25 @@ export const HostInfoSection = ((props: {
 }) => {
     const currentTime = useCurrentTime();
 
-    const lastOnline = props.hostStats?.lastOnline ?? null;
-    const agentVersion = props.hostStats
-        ? (props.hostStats.agentVersion ?? `<= 1.7.1`)
-        : 'unknown';
+    // Derived from props, so they have to be memos: Solid 2 warns on reactive
+    // reads in the component body, and a plain read here would freeze the
+    // first value even as the WebSocket refreshes the host stats.
+    const lastOnline = createMemo(() => props.hostStats?.lastOnline ?? null);
+    const agentVersion = createMemo(() =>
+        props.hostStats
+            ? (props.hostStats.agentVersion ?? `<= 1.7.1`)
+            : 'unknown',
+    );
 
-    const preStartupHook = props.hostConfig?.preStartup;
-    const postShutdownHook = props.hostConfig?.postShutdown;
+    const preStartupHook = createMemo(() => props.hostConfig?.preStartup);
+    const postShutdownHook = createMemo(() => props.hostConfig?.postShutdown);
 
-    const lastOnlinePrecise =
-        !props.isOnline && lastOnline != null
-            ? new Date(lastOnline).toLocaleString()
-            : undefined;
+    const lastOnlinePrecise = createMemo(() => {
+        const at = lastOnline();
+        return props.isOnline || at == null
+            ? undefined
+            : new Date(at).toLocaleString();
+    });
 
     return (
         <section
@@ -155,10 +163,10 @@ export const HostInfoSection = ((props: {
                             unknown: 'No record of this host connecting yet.',
                             '<= 1.7.1':
                                 'Predates version reporting (added in 1.8.0).',
-                        }[agentVersion]
+                        }[agentVersion()]
                     }
                 >
-                    {agentVersion}
+                    {agentVersion()}
                 </InfoRow>
                 <InfoRow
                     label="Init system"
@@ -225,17 +233,17 @@ export const HostInfoSection = ((props: {
                         </Match>
                     </Switch>
                 </InfoRow>
-                <InfoRow label="Last online" hint={lastOnlinePrecise}>
+                <InfoRow label="Last online" hint={lastOnlinePrecise()}>
                     {props.isOnline
                         ? 'Currently online'
-                        : formatRelativeTimestamp(lastOnline, currentTime())}
+                        : formatRelativeTimestamp(lastOnline(), currentTime())}
                 </InfoRow>
-                <Show when={preStartupHook || postShutdownHook}>
+                <Show when={preStartupHook() || postShutdownHook()}>
                     <dt class="font-medium text-black dark:text-[#cccccc]">
                         Hooks
                     </dt>
                     <dd class="col-span-2 space-y-3">
-                        <Show when={preStartupHook}>
+                        <Show when={preStartupHook()}>
                             {(hook) => (
                                 <HostHookCard
                                     hookName="preStartup"
@@ -243,7 +251,7 @@ export const HostInfoSection = ((props: {
                                 />
                             )}
                         </Show>
-                        <Show when={postShutdownHook}>
+                        <Show when={postShutdownHook()}>
                             {(hook) => (
                                 <HostHookCard
                                     hookName="postShutdown"
@@ -260,10 +268,12 @@ export const HostInfoSection = ((props: {
 }) satisfies AnyComponent;
 
 const HostUpdateCommands = ((props: { hostStats: HostStats | undefined }) => {
-    const updateCmds = buildHostUpdateCommands(props.hostStats);
+    const updateCmds = createMemo(() =>
+        buildHostUpdateCommands(props.hostStats),
+    );
 
     return (
-        <Show when={updateCmds != null}>
+        <Show when={updateCmds() != null}>
             <div class="mt-3 pt-3 border-t border-[#e5e5e5] dark:border-[#3e3e42]">
                 <p class="text-sm font-medium text-black dark:text-[#cccccc] mb-1">
                     Update agent
@@ -286,8 +296,8 @@ const HostUpdateCommands = ((props: { hostStats: HostStats | undefined }) => {
                         Give feedback
                     </a>
                 </p>
-                <Show when={updateCmds?.sh != null}>
-                    <Show when={updateCmds?.ps1 != null}>
+                <Show when={updateCmds()?.sh != null}>
+                    <Show when={updateCmds()?.ps1 != null}>
                         <p class="text-xs font-semibold text-[#616161] dark:text-[#9d9d9d] mb-1">
                             Linux/macOS:
                         </p>
@@ -295,12 +305,12 @@ const HostUpdateCommands = ((props: { hostStats: HostStats | undefined }) => {
                     <CopyableCodeBlock
                         id="host-update-command-sh"
                         label="Copy update command (sh)"
-                        value={updateCmds?.sh ?? ''}
-                        classList={{ 'py-2': true }}
+                        value={updateCmds()?.sh ?? ''}
+                        class={{ 'py-2': true }}
                     />
                 </Show>
-                <Show when={updateCmds?.ps1 != null}>
-                    <Show when={updateCmds?.sh != null}>
+                <Show when={updateCmds()?.ps1 != null}>
+                    <Show when={updateCmds()?.sh != null}>
                         <p class="text-xs font-semibold text-[#616161] dark:text-[#9d9d9d] mb-1 mt-2">
                             Windows (PowerShell):
                         </p>
@@ -308,8 +318,8 @@ const HostUpdateCommands = ((props: { hostStats: HostStats | undefined }) => {
                     <CopyableCodeBlock
                         label="Copy update command (PowerShell)"
                         id="host-update-command-ps1"
-                        value={updateCmds?.ps1 ?? ''}
-                        classList={{ 'py-2': true }}
+                        value={updateCmds()?.ps1 ?? ''}
+                        class={{ 'py-2': true }}
                     />
                 </Show>
             </div>

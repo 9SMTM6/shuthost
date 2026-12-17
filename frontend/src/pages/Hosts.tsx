@@ -1,10 +1,11 @@
-import { A, useNavigate } from '@solidjs/router';
-import { Power, PowerOff, TriangleAlert } from 'lucide-solid';
+import { Power, PowerOff, TriangleAlert } from '@lucide/solid';
+import { useNavigate } from '@solidjs/router';
 import { createMemo, For, Show } from 'solid-js';
 import type { LeaseSource, Status } from '../helpers/appStore';
 import { state } from '../helpers/appStore';
 import { serverData } from '../helpers/dataIslands';
 import { demo, demoSubpath, isDemoMode } from '../helpers/demo';
+import { hostHref } from '../helpers/routes';
 import {
     ApiFetchUnauthorizedError,
     apiFetch,
@@ -76,12 +77,12 @@ const updateLease = async (hostName: string, action: 'take' | 'release') => {
 };
 
 const HostNameLink = ((props: { hostName: string; class?: string }) => (
-    <A
-        href={`/hosts/${props.hostName}`}
+    <a
+        href={hostHref(props.hostName)}
         class={['link', props.class].filter(Boolean).join(' ')}
     >
         {props.hostName}
-    </A>
+    </a>
 )) satisfies AnyComponent;
 
 const HostStatusDisplay = ((props: { hostName: string }) => (
@@ -181,7 +182,7 @@ const HostCard = ((props: { hostName: string }) => {
 
     const navitateToDetail = (e: { target: Element }) => {
         if (!e.target.closest('a, button')) {
-            navigate(`/hosts/${props.hostName}`);
+            navigate(hostHref(props.hostName));
         }
     };
 

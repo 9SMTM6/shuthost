@@ -1,23 +1,36 @@
 import { applyTypedMessage, state } from './appStore';
-import { buildData, serverData } from './dataIslands';
+import { BASE_URL_TOKEN, buildData, serverData } from './dataIslands';
 
 export const isDemoMode = serverData.demoSubpath != null;
 
+/** A canonical mount prefix: `/`-separated `[A-Za-z0-9_-]` segments, no trailing slash. */
 const DEMO_SUBPATH_PATTERN = /^\/(?:[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*)$/;
 
+/**
+ * Accept `''`, a canonical mount prefix, or the prerender's
+ * {@link BASE_URL_TOKEN}; throw on anything else.
+ *
+ * The CLI admits only the canonical shape and the demo server mounts only there
+ * (`parse_demo_subpath` in `coordinator/src/cli.rs`), so an unexpected value is a
+ * bug rather than input to repair: throwing is what keeps these links and that
+ * mount from silently diverging. The token is carved out because only the
+ * prerender stub reports it, and the coordinator substitutes it before any
+ * browser sees the page.
+ */
 const sanitizeDemoSubpath = (raw: string) => {
-    if (!raw || raw === '/') return '';
-
-    const candidate = raw.replace(/^\/+/, '/').replace(/\/+$/, ''); // trim leading/trailing slashes, ensure leading slash
-    if (!DEMO_SUBPATH_PATTERN.test(candidate)) {
-        console.error(`Rejected invalid demoSubpath from serverData: ${raw}`);
-        return '';
+    if (
+        raw === '' ||
+        raw === BASE_URL_TOKEN ||
+        DEMO_SUBPATH_PATTERN.test(raw)
+    ) {
+        return raw;
     }
-
-    return candidate;
+    throw new Error(
+        `serverData.demoSubpath must be '' or a canonical mount prefix, got \`${raw}\``,
+    );
 };
 
-/** Normalised demo subpath: `''` or `'/base'` (no trailing slash). */
+/** The router base every in-app href and navigation is prefixed with. */
 export const demoSubpath = sanitizeDemoSubpath(serverData.demoSubpath ?? '');
 
 const leaseTimeouts = new Map<string, ReturnType<typeof setTimeout>>();

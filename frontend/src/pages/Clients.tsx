@@ -1,4 +1,4 @@
-import { RotateCcw } from 'lucide-solid';
+import { RotateCcw } from '@lucide/solid';
 import { createMemo, For, Show } from 'solid-js';
 import { state } from '../helpers/appStore';
 import { serverData } from '../helpers/dataIslands';

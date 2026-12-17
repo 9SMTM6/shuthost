@@ -9,20 +9,25 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MetaProvider } from '@solidjs/meta';
-import { Route, Router } from '@solidjs/router';
-import { renderToString } from 'solid-js/web';
+import { createRouter } from '@solidjs/router';
+import { renderToString } from '@solidjs/web';
 import { PrerenderedShell } from './src/pages/PrerenderedShell';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const html = renderToString(() => (
-    <MetaProvider>
-        <Router url="/">
-            <Route path="*" component={PrerenderedShell} />
-        </Router>
-    </MetaProvider>
-));
+// A dedicated instance for the shell: reusing `src/router.ts` would drag every
+// page module into the prerender script.
+const ShellRouter = createRouter({
+    routes: [{ path: '*', component: PrerenderedShell }],
+});
+
+const html = renderToString(() => <ShellRouter url="/" />, {
+    // The prerendered shell is embedded into a template the Rust build owns and
+    // is *rendered*, never hydrated: `src/index.tsx` clears the container and
+    // calls `render()`. So the hydration payload would error out.
+    // `noScripts` drops it.
+    noScripts: true,
+});
 
 const outDir = path.join(__dirname, 'src/generated');
 fs.mkdirSync(outDir, { recursive: true });

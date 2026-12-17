@@ -1,6 +1,6 @@
+import { Eye, EyeOff, LogIn } from '@lucide/solid';
 import { Title } from '@solidjs/meta';
 import { useSearchParams } from '@solidjs/router';
-import { Eye, EyeOff, LogIn } from 'lucide-solid';
 import { createSignal, Match, Show, Switch } from 'solid-js';
 import { serverData } from '../helpers/dataIslands';
 import type { AnyComponent } from '../helpers/utils/solid';
@@ -59,7 +59,7 @@ const TokenLoginForm = (() => {
                         type="button"
                         class="px-3 py-2 rounded border border-[#e5e5e5] dark:border-[#3e3e42] text-[#616161] dark:text-[#a0a0a0] hover:bg-[#f0f0f0] dark:hover:bg-[#252526] leading-none"
                         aria-label={showToken() ? 'Hide token' : 'Show token'}
-                        aria-pressed={showToken()}
+                        aria-pressed={showToken() ? 'true' : 'false'}
                         title={showToken() ? 'Hide token' : 'Show token'}
                         onClick={() => setShowToken((v) => !v)}
                     >
