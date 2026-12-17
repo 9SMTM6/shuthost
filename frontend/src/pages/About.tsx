@@ -181,10 +181,7 @@ export const AboutPage = (() => {
                                                 make this project possible.
                                             </p>
 
-                                            <div
-                                                class="table-wrapper"
-                                                tabindex="0"
-                                            >
+                                            <div class="table-wrapper">
                                                 <table
                                                     class="info-table w-full text-sm"
                                                     aria-describedby="dependencies-title"
