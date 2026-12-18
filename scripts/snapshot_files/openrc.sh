@@ -14,7 +14,7 @@ fi
 . ./scripts/helpers.sh
 
 # Configuration
-CONTAINERFILE="scripts/snapshot_files/Containerfile.openrc"
+CONTAINERFILE="scripts/snapshot_files/openrc.Containerfile"
 RESTART_CMD="rc-service shuthost_coordinator restart"
 STOP_CMD="rc-service shuthost_coordinator stop"
 BASE_IMAGE="shuthost-openrc"

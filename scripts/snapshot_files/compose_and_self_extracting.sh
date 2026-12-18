@@ -34,7 +34,7 @@ trap cleanup EXIT
 mkdir -p "$OUTPUT_DIR"
 
 # Build base image with dependencies
-podman build -f scripts/snapshot_files/Containerfile.compose -t "$BASE_IMAGE-built" .
+podman build -f scripts/snapshot_files/compose.Containerfile -t "$BASE_IMAGE-built" .
 
 podman tag "$BASE_IMAGE-built" "$BASE_IMAGE"
 

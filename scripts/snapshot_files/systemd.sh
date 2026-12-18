@@ -14,7 +14,7 @@ fi
 . ./scripts/helpers.sh
 
 # Configuration
-CONTAINERFILE="scripts/snapshot_files/Containerfile.systemd"
+CONTAINERFILE="scripts/snapshot_files/systemd.Containerfile"
 RESTART_CMD="systemctl restart shuthost_coordinator"
 STOP_CMD="systemctl stop shuthost_coordinator"
 BASE_IMAGE="shuthost-systemd"

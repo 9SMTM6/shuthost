@@ -6,7 +6,7 @@ set -e
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 # Only change into the repository root during local testing when the
-# repository marker exists adjacent to this script. 
+# repository marker exists adjacent to this script.
 if [ -f "$SCRIPT_DIR/../helpers.sh" ] || [ -f "$SCRIPT_DIR/helpers.sh" ]; then
     cd "$SCRIPT_DIR/../.."
 fi
@@ -22,7 +22,7 @@ else
 fi
 
 # Build the container
-docker build --pull -f scripts/tests/Containerfile.alpine -t shuthost-test-alpine .
+docker build --pull -f scripts/tests/alpine.Containerfile -t shuthost-test-alpine .
 
 # Run the test
 docker run --rm -t --privileged -v "$(pwd)":/repo --workdir /repo --env-file scripts/tests/coverage.env shuthost-test-alpine /bin/sh -c "
