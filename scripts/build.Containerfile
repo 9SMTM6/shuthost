@@ -4,7 +4,7 @@ RUN rustup component add llvm-tools
 
 RUN apk add --no-cache \
     nodejs \
-    npm \
+    pnpm \
     perl \
     make \
     openssl-dev \
@@ -14,8 +14,6 @@ RUN apk add --no-cache \
     curl \
     llvm \
     tar
-
-RUN npm install -g pnpm && npm cache clean --force
 
 WORKDIR /src
 

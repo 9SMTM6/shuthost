@@ -1,6 +1,8 @@
 FROM quay.io/podman/stable
 
-RUN rpm -Uvh https://packages.microsoft.com/config/rhel/9/packages-microsoft-prod.rpm || true; dnf install -y podman-compose curl hostname file openssl powershell
+RUN rpm --import https://packages.microsoft.com/keys/microsoft.asc && \
+    rpm -Uvh https://packages.microsoft.com/config/rhel/9/packages-microsoft-prod.rpm && \
+    dnf install -y podman-compose hostname file openssl powershell
 
 WORKDIR /workspace
 
