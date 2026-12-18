@@ -14,8 +14,17 @@ run name="" +args="":
 
 [group('tests')]
 update_all:
-    cd ../../ && . ./scripts/helpers.sh && build_gnu    
-    just run systemd
-    cd ../../ && . ./scripts/helpers.sh && build_musl
-    just run openrc
-    just run compose_and_self_extracting
+    #!/bin/sh
+    set -u
+    failed=""
+    # Each script provisions its own coordinator binary (build_gnu / build_musl),
+    # so no separate build step here. Run every snapshot script even if an earlier
+    # one fails, then report all failures together (no fail-early on partial failure).
+    just run systemd || failed="$failed systemd"
+    just run openrc || failed="$failed openrc"
+    just run compose_and_self_extracting || failed="$failed compose_and_self_extracting"
+    if [ -n "$failed" ]; then
+        echo "Snapshot update failed for:$failed" >&2
+        exit 1
+    fi
+    echo "All snapshot scripts completed successfully."

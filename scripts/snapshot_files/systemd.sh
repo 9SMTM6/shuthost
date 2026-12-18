@@ -17,19 +17,10 @@ fi
 CONTAINERFILE="scripts/snapshot_files/systemd.Containerfile"
 RESTART_CMD="systemctl restart shuthost_coordinator"
 STOP_CMD="systemctl stop shuthost_coordinator"
+SERVICE_STATUS_CMD="systemctl is-active shuthost_host_agent"
 BASE_IMAGE="shuthost-systemd"
 OUTPUT_DIR="./scripts/snapshot_files/snapshots/systemd"
+TARGET_TRIPLE="x86_64-unknown-linux-gnu"
+BUILD_FN="build_gnu"
 
-if [ -n "$1" ]; then
-    directory="./target/x86_64-unknown-linux-gnu/debug"
-    mkdir -p ${directory}
-    cp "$1" "${directory}/shuthost_coordinator"
-else
-    build_gnu
-fi
-
-trap cleanup EXIT
-
-do_snapshot
-
-do_diff
+run_snapshot "$@"

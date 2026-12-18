@@ -17,19 +17,10 @@ fi
 CONTAINERFILE="scripts/snapshot_files/openrc.Containerfile"
 RESTART_CMD="rc-service shuthost_coordinator restart"
 STOP_CMD="rc-service shuthost_coordinator stop"
+SERVICE_STATUS_CMD="rc-service shuthost_host_agent status"
 BASE_IMAGE="shuthost-openrc"
 OUTPUT_DIR="./scripts/snapshot_files/snapshots/openrc"
+TARGET_TRIPLE="x86_64-unknown-linux-musl"
+BUILD_FN="build_musl"
 
-if [ -n "$1" ]; then
-    directory="./target/x86_64-unknown-linux-musl/debug"
-    mkdir -p ${directory}
-    cp "$1" "${directory}/shuthost_coordinator"
-else
-    build_musl
-fi
-
-trap cleanup EXIT
-
-do_snapshot
-
-do_diff
+run_snapshot "$@"
