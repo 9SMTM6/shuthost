@@ -20,10 +20,10 @@ A neat helper that manages the standby state of unix and windows hosts with Wake
 
 > Note: LARGE parts of this project were LLM generated. None were blindly committed, but it is what it is.
 
-[![Live demo: PWA controlling NAS aka old PC (2x speed)](docs/shuthost_live_demo_2x.webp)](./docs/shuthost_live_demo_2x.webp)
+[![Live demo: PWA controlling NAS aka old PC (2x speed)](docs/shuthost_clip_2x_anon.avif)](./docs/shuthost_clip_2x_anon.avif)
 > played at 2x speed, using the WebUI installed as PWA
 
-⚠️ **Note**: the short demo clip shown above is slightly out of date with respect to theming and layout. Check the [live demo](https://9SMTM6.github.io/shuthost/) or [screenshots below](#-ui-screenshots) for the current UI.
+⚠️ **Note**: the short demo clip shown above might be out of date with respect to theming and layout. Check the [live demo](https://9SMTM6.github.io/shuthost/) or [screenshots below](#-ui-screenshots) for the current UI.
 
 ## 🌐 [Live Demo](https://9SMTM6.github.io/shuthost/)
 
