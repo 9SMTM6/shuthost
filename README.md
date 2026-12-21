@@ -16,14 +16,15 @@ Pipelines: As of writing, a [macOS worker shortage](https://github.com/orgs/comm
 
 ---------------
 
+<table align="right"><tr><td width="300">
+  <a href="./docs/shuthost_clip_2x_anon.avif"><img src="docs/shuthost_clip_2x_anon.avif" alt="Live demo: PWA controlling NAS aka old PC (2x speed)" width="300"></a>
+  <blockquote><p align="right">played at 2x speed, using the WebUI installed as PWA</p></blockquote>
+  <p align="right">⚠️ <b>Note</b>: the short demo clip might be out of date with respect to theming and layout. Check the <a href="https://9SMTM6.github.io/shuthost/">live demo</a> or <a href="#-ui-screenshots">screenshots below</a> for the current UI.</p>
+</td></tr></table>
+
 A neat helper that manages the standby state of unix and windows hosts with Wake-On-Lan (WOL) configured, with Web-GUI.
 
 > Note: LARGE parts of this project were LLM generated. None were blindly committed, but it is what it is.
-
-[![Live demo: PWA controlling NAS aka old PC (2x speed)](docs/shuthost_clip_2x_anon.avif)](./docs/shuthost_clip_2x_anon.avif)
-> played at 2x speed, using the WebUI installed as PWA
-
-⚠️ **Note**: the short demo clip shown above might be out of date with respect to theming and layout. Check the [live demo](https://9SMTM6.github.io/shuthost/) or [screenshots below](#-ui-screenshots) for the current UI.
 
 ## 🌐 [Live Demo](https://9SMTM6.github.io/shuthost/)
 
