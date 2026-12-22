@@ -1212,4 +1212,364 @@ mod tests {
             Some(None)
         );
     }
+
+    // -----------------------------------------------------------------
+    // UDP startup-broadcast handling: packet parsing, status marking,
+    // and IP/port override update & clear behavior.
+    //
+    // The HMAC/framing primitives themselves (`validate_hmac_message`,
+    // `parse_hmac_message`) are covered in `common/src/validation.rs`;
+    // the tests here exercise the coordinator wiring around them.
+    // -----------------------------------------------------------------
+
+    use crate::app::{LeaseStore, OperationFailureStore, RwMap};
+    use crate::config::{AuthConfig, ControllerConfig, RuntimeConfig};
+    use crate::http::auth;
+    use secrecy::SecretString;
+    use shuthost_common::{StartupBroadcast, sign_hmac, unix_time_seconds};
+    use std::path::{Path, PathBuf};
+    use tokio::sync::watch;
+    use tokio::task::yield_now;
+
+    const TEST_SECRET: &str = "coordinator-test-secret";
+    const OTHER_SECRET: &str = "some-other-secret";
+
+    fn secret(value: &str) -> SecretString {
+        SecretString::from(value.to_string())
+    }
+
+    fn make_host_addr(ip: &str, port: u16, secret_value: &str) -> Host {
+        Host {
+            ip: ip.to_string(),
+            mac: "aa:bb:cc:dd:ee:ff".to_string(),
+            port,
+            shared_secret: Arc::new(secret(secret_value)),
+            enforce_state: false,
+            wake_timeout_secs: None,
+            shutdown_timeout_secs: None,
+            pre_startup: None,
+            post_shutdown: None,
+        }
+    }
+
+    fn startup_broadcast(hostname: &str, ip: &str, port: u16) -> StartupBroadcast {
+        StartupBroadcast {
+            hostname: hostname.to_string(),
+            agent_version: "agent-1.2.3".to_string(),
+            port,
+            mac_address: "aa:bb:cc:dd:ee:ff".to_string(),
+            ip_address: ip.to_string(),
+            timestamp: unix_time_seconds(),
+            init_system: InitSystem::Systemd,
+            os: OsType::Linux,
+        }
+    }
+
+    fn startup_json(startup: &StartupBroadcast) -> String {
+        serde_json::to_string(&BroadcastMessage::AgentStartup(startup.clone())).unwrap()
+    }
+
+    /// A packet signed with the current timestamp ("ts|json|sig").
+    fn signed_packet(startup: &StartupBroadcast, key: &SecretString) -> String {
+        create_signed_message(&startup_json(startup), key)
+    }
+
+    /// A packet signed with an explicit (possibly stale) timestamp.
+    fn signed_packet_at(startup: &StartupBroadcast, key: &SecretString, ts: u64) -> String {
+        let inner = format!("{ts}|{}", startup_json(startup));
+        format!("{inner}|{}", sign_hmac(&inner, key))
+    }
+
+    fn peer_addr() -> SocketAddr {
+        SocketAddr::from(([192, 168, 1, 50], 5757))
+    }
+
+    /// Minimal [`AppState`] for startup-broadcast tests.
+    ///
+    /// `hosts` entries are `(name, ip, port)`; every host uses `TEST_SECRET`
+    /// as its shared secret. When `with_db` is set, an in-memory SQLite pool
+    /// is attached so override persistence can be verified.
+    async fn make_startup_state(hosts: &[(&str, &str, u16)], with_db: bool) -> AppState {
+        let db_pool = if with_db {
+            Some(db::init(Path::new(":memory:")).await.unwrap())
+        } else {
+            None
+        };
+        let mut config = ControllerConfig::default();
+        for &(name, ip, port) in hosts {
+            config
+                .hosts
+                .insert(name.to_string(), make_host_addr(ip, port, TEST_SECRET));
+        }
+        AppState {
+            config_path: PathBuf::from("startup-test"),
+            config_rx: watch::channel(Arc::new(config)).1,
+            host_actor: HostActorHandle::spawn(HashMap::new()),
+            ws_tx: broadcast::channel(16).0,
+            leases: LeaseStore::new(LeaseMap::default()).0,
+            host_overrides: RwMap::default(),
+            host_install_info: RwMap::default(),
+            auth: Arc::new(
+                auth::Runtime::from_config(&AuthConfig::default(), None)
+                    .await
+                    .expect("failed to initialize auth runtime"),
+            ),
+            tls_enabled: false,
+            runtime: RuntimeConfig::default(),
+            db_pool,
+            vapid_key: None,
+            operation_failures: OperationFailureStore::new(HashMap::new()).0,
+            online_since: RwMap::default(),
+            latest_release: Arc::default(),
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // Parsing
+    // ---------------------------------------------------------------
+
+    #[test]
+    fn parse_startup_broadcast_accepts_valid_packet() {
+        let startup = startup_broadcast("srv", "10.0.0.5", 9001);
+        let raw = signed_packet(&startup, &secret(TEST_SECRET));
+        let parsed = parse_startup_broadcast(&raw, peer_addr()).unwrap();
+        assert_eq!(parsed.hostname, "srv");
+        assert_eq!(parsed.ip_address, "10.0.0.5");
+        assert_eq!(parsed.port, 9001);
+        assert_eq!(parsed.agent_version, "agent-1.2.3");
+        assert_eq!(parsed.mac_address, "aa:bb:cc:dd:ee:ff");
+        assert_eq!(parsed.init_system, InitSystem::Systemd);
+        assert_eq!(parsed.os, OsType::Linux);
+    }
+
+    #[test]
+    fn parse_startup_broadcast_rejects_invalid_json() {
+        let raw = create_signed_message("this is not json", &secret(TEST_SECRET));
+        assert!(parse_startup_broadcast(&raw, peer_addr()).is_none());
+    }
+
+    #[test]
+    fn parse_startup_broadcast_rejects_unknown_message_type() {
+        let raw =
+            create_signed_message(r#"{"type":"Heartbeat","payload":{}}"#, &secret(TEST_SECRET));
+        assert!(parse_startup_broadcast(&raw, peer_addr()).is_none());
+    }
+
+    // ---------------------------------------------------------------
+    // End-to-end packet handling: status marking + override persistence
+    // ---------------------------------------------------------------
+
+    #[tokio::test]
+    async fn startup_packet_matching_config_marks_host_online_without_override() {
+        let state = make_startup_state(&[("srv", "127.0.0.1", 9000)], false).await;
+        let mut events = state.host_actor.subscribe_events();
+
+        let startup = startup_broadcast("srv", "127.0.0.1", 9000);
+        let raw = signed_packet(&startup, &secret(TEST_SECRET));
+        handle_startup_packet(raw.as_bytes(), peer_addr(), &state).await;
+
+        let event = events.recv().await.unwrap();
+        assert_eq!(event.host, "srv");
+        let HostEventType::StateChanged {
+            from,
+            to,
+            coordinator_initiated,
+        } = event.event
+        else {
+            panic!("expected StateChanged, got {:?}", event.event);
+        };
+        assert_eq!((from, to), (HostState::Offline, HostState::Online));
+        assert!(!coordinator_initiated);
+        assert_eq!(state.host_actor.get_current_state("srv"), HostState::Online);
+
+        // Address matches config: no override is stored.
+        assert!(state.host_overrides.read().await.is_empty());
+
+        // Install info is captured from the broadcast.
+        let info = state.host_install_info.read().await;
+        let install = info.get("srv").expect("install info recorded");
+        assert_eq!(install.agent_version.as_deref(), Some("agent-1.2.3"));
+        assert_eq!(install.init_system, Some(InitSystem::Systemd));
+        assert_eq!(install.os, Some(OsType::Linux));
+    }
+
+    #[tokio::test]
+    async fn startup_packet_mismatched_address_stores_override_in_memory_and_db() {
+        let state = make_startup_state(&[("srv", "127.0.0.1", 9000)], true).await;
+
+        let startup = startup_broadcast("srv", "10.0.0.5", 9001);
+        let raw = signed_packet(&startup, &secret(TEST_SECRET));
+        handle_startup_packet(raw.as_bytes(), peer_addr(), &state).await;
+
+        let overrides = state.host_overrides.read().await;
+        let o = overrides.get("srv").expect("memory override stored");
+        assert_eq!(o.ip, "10.0.0.5");
+        assert_eq!(o.port, 9001);
+        drop(overrides);
+
+        let pool = state.db_pool.as_ref().unwrap();
+        let persisted = db::load_host_ip_overrides(pool).await.unwrap();
+        let o = persisted.get("srv").expect("db override persisted");
+        assert_eq!(o.ip, "10.0.0.5");
+        assert_eq!(o.port, 9001);
+    }
+
+    #[tokio::test]
+    async fn startup_packet_mismatched_address_stores_memory_override_without_db() {
+        let state = make_startup_state(&[("srv", "127.0.0.1", 9000)], false).await;
+
+        let startup = startup_broadcast("srv", "10.0.0.5", 9001);
+        let raw = signed_packet(&startup, &secret(TEST_SECRET));
+        handle_startup_packet(raw.as_bytes(), peer_addr(), &state).await;
+
+        let overrides = state.host_overrides.read().await;
+        let o = overrides.get("srv").expect("memory override stored");
+        assert_eq!(o.ip, "10.0.0.5");
+        assert_eq!(o.port, 9001);
+    }
+
+    #[tokio::test]
+    async fn startup_packet_matching_config_clears_existing_override() {
+        let state = make_startup_state(&[("srv", "127.0.0.1", 9000)], true).await;
+        let pool = state.db_pool.as_ref().unwrap().clone();
+
+        // Seed a stale override left over from a previous boot.
+        state.host_overrides.write().await.insert(
+            "srv".to_string(),
+            db::HostOverride {
+                ip: "10.0.0.5".to_string(),
+                port: 9001,
+            },
+        );
+        db::upsert_host_ip_override(&pool, "srv", "10.0.0.5", 9001)
+            .await
+            .unwrap();
+        assert!(
+            db::load_host_ip_overrides(&pool)
+                .await
+                .unwrap()
+                .contains_key("srv"),
+            "seed failed"
+        );
+
+        // Agent reports the configured address again.
+        let startup = startup_broadcast("srv", "127.0.0.1", 9000);
+        let raw = signed_packet(&startup, &secret(TEST_SECRET));
+        handle_startup_packet(raw.as_bytes(), peer_addr(), &state).await;
+
+        assert!(
+            state.host_overrides.read().await.is_empty(),
+            "memory override should be cleared"
+        );
+        assert!(
+            !db::load_host_ip_overrides(&pool)
+                .await
+                .unwrap()
+                .contains_key("srv"),
+            "db override should be deleted"
+        );
+    }
+
+    #[tokio::test]
+    async fn startup_packet_with_invalid_agent_ip_skips_override_but_marks_online() {
+        let state = make_startup_state(&[("srv", "127.0.0.1", 9000)], true).await;
+        let mut events = state.host_actor.subscribe_events();
+
+        let startup = startup_broadcast("srv", "not-an-ip", 9001);
+        let raw = signed_packet(&startup, &secret(TEST_SECRET));
+        handle_startup_packet(raw.as_bytes(), peer_addr(), &state).await;
+
+        // The host is still trusted (HMAC valid) and marked Online.
+        let event = events.recv().await.unwrap();
+        assert!(
+            matches!(
+                event.event,
+                HostEventType::StateChanged {
+                    to: HostState::Online,
+                    ..
+                }
+            ),
+            "unexpected event: {:?}",
+            event.event
+        );
+
+        // But the bogus address must not be persisted as an override.
+        assert!(state.host_overrides.read().await.is_empty());
+        let pool = state.db_pool.as_ref().unwrap();
+        assert!(db::load_host_ip_overrides(pool).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn startup_packet_for_unknown_host_is_ignored() {
+        let state = make_startup_state(&[("srv", "127.0.0.1", 9000)], false).await;
+        let mut events = state.host_actor.subscribe_events();
+
+        let startup = startup_broadcast("ghost", "10.0.0.9", 9001);
+        let raw = signed_packet(&startup, &secret(TEST_SECRET));
+        handle_startup_packet(raw.as_bytes(), peer_addr(), &state).await;
+        yield_now().await;
+
+        assert!(events.try_recv().is_err(), "no event expected");
+        assert_eq!(
+            state.host_actor.get_current_state("ghost"),
+            HostState::Offline
+        );
+        assert!(state.host_overrides.read().await.is_empty());
+        assert!(state.host_install_info.read().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn startup_packet_with_bad_hmac_is_ignored() {
+        let state = make_startup_state(&[("srv", "127.0.0.1", 9000)], false).await;
+        let mut events = state.host_actor.subscribe_events();
+
+        // Correctly framed and parseable, but signed with the wrong secret.
+        let startup = startup_broadcast("srv", "10.0.0.5", 9001);
+        let raw = signed_packet(&startup, &secret(OTHER_SECRET));
+        handle_startup_packet(raw.as_bytes(), peer_addr(), &state).await;
+        yield_now().await;
+
+        assert!(events.try_recv().is_err(), "no event expected");
+        assert_eq!(
+            state.host_actor.get_current_state("srv"),
+            HostState::Offline
+        );
+        assert!(state.host_overrides.read().await.is_empty());
+        assert!(state.host_install_info.read().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn startup_packet_with_stale_timestamp_is_ignored() {
+        let state = make_startup_state(&[("srv", "127.0.0.1", 9000)], false).await;
+        let mut events = state.host_actor.subscribe_events();
+
+        let startup = startup_broadcast("srv", "127.0.0.1", 9000);
+        let raw = signed_packet_at(&startup, &secret(TEST_SECRET), unix_time_seconds() - 120);
+        handle_startup_packet(raw.as_bytes(), peer_addr(), &state).await;
+        yield_now().await;
+
+        assert!(events.try_recv().is_err(), "no event expected");
+        assert_eq!(
+            state.host_actor.get_current_state("srv"),
+            HostState::Offline
+        );
+        assert!(state.host_overrides.read().await.is_empty());
+        assert!(state.host_install_info.read().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn startup_packet_non_utf8_is_ignored() {
+        let state = make_startup_state(&[("srv", "127.0.0.1", 9000)], false).await;
+        let mut events = state.host_actor.subscribe_events();
+
+        handle_startup_packet(&[0xff, 0xfe, 0x00], peer_addr(), &state).await;
+        yield_now().await;
+
+        assert!(events.try_recv().is_err(), "no event expected");
+        assert_eq!(
+            state.host_actor.get_current_state("srv"),
+            HostState::Offline
+        );
+        assert!(state.host_overrides.read().await.is_empty());
+    }
 }

@@ -86,6 +86,58 @@ pub fn parse_hmac_message(data: &str) -> Option<(u64, String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::signing::sign_hmac;
+
+    #[test]
+    fn valid_message_round_trips() {
+        let secret = SecretString::from("mysecret");
+        let signed = crate::create_signed_message("hello", &secret);
+        assert_eq!(
+            validate_hmac_message(&signed, &secret),
+            HmacValidationResult::Valid("hello".to_string())
+        );
+    }
+
+    #[test]
+    fn stale_or_future_timestamp_fails_even_with_correct_signature() {
+        let secret = SecretString::from("mysecret");
+        let now = unix_time_seconds();
+        for ts in [
+            now.saturating_sub(2 * ALLOWED_WINDOW),
+            now + 2 * ALLOWED_WINDOW,
+        ] {
+            let inner = format!("{ts}|hello");
+            let signed = format!("{inner}|{}", sign_hmac(&inner, &secret));
+            assert_eq!(
+                validate_hmac_message(&signed, &secret),
+                HmacValidationResult::InvalidTimestamp,
+                "timestamp {ts} (now={now}) should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn malformed_messages_are_rejected() {
+        let secret = SecretString::from("mysecret");
+        for data in [
+            "",
+            "garbage",
+            "1700000000|only-two-parts",
+            "1700000000|three|parts|too-many",
+            "notanumber|msg|sig",
+        ] {
+            assert_eq!(
+                parse_hmac_message(data),
+                None,
+                "parse_hmac_message accepted malformed data: {data:?}"
+            );
+            assert_eq!(
+                validate_hmac_message(data, &secret),
+                HmacValidationResult::MalformedMessage,
+                "validate_hmac_message accepted malformed data: {data:?}"
+            );
+        }
+    }
 
     #[test]
     fn invalid_hmac_fails() {
