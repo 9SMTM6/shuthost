@@ -1,11 +1,11 @@
 import { Power, PowerOff } from '@lucide/solid';
 import { For, Show } from 'solid-js';
+import { updateLease } from '../../helpers/apis/lease';
 import {
     type ClientLease,
     type LeaseSource,
     state,
 } from '../../helpers/appStore';
-import { ApiFetchUnauthorizedError, apiFetch } from '../../helpers/utils';
 import type { AnyComponent } from '../../helpers/utils/solid';
 
 export const HostLeasesSection = ((props: { hostname: string }) => {
@@ -15,20 +15,6 @@ export const HostLeasesSection = ((props: { hostname: string }) => {
         leases().some((l) => l.type === 'WebInterface');
     const clientLeases = () =>
         leases().filter((l): l is ClientLease => l.type === 'Client');
-
-    const updateLease = async (action: 'take' | 'release') => {
-        try {
-            await apiFetch(`/api/lease/${props.hostname}/${action}`, {
-                method: 'POST',
-            });
-        } catch (err) {
-            if (err instanceof ApiFetchUnauthorizedError) return;
-            console.error(
-                `Failed to ${action} lease for ${props.hostname}:`,
-                err,
-            );
-        }
-    };
 
     return (
         <section
@@ -70,7 +56,9 @@ export const HostLeasesSection = ((props: { hostname: string }) => {
                                     <button
                                         class="btn btn-height btn-green take-lease"
                                         type="button"
-                                        onClick={() => updateLease('take')}
+                                        onClick={() =>
+                                            updateLease(props.hostname, 'take')
+                                        }
                                         aria-label="Take web interface lease"
                                     >
                                         <Power size={14} aria-hidden="true" />
@@ -79,7 +67,12 @@ export const HostLeasesSection = ((props: { hostname: string }) => {
                                     <button
                                         class="btn btn-height btn-red release-lease"
                                         type="button"
-                                        onClick={() => updateLease('release')}
+                                        onClick={() =>
+                                            updateLease(
+                                                props.hostname,
+                                                'release',
+                                            )
+                                        }
                                         aria-label="Release web interface lease"
                                     >
                                         <PowerOff

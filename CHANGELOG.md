@@ -10,6 +10,7 @@ after that is recorded by hand, as described in the [contributing guidelines](do
 
 ## [Unreleased]
 
+- Fix [only influences demo]: the take/release buttons on the host detail page now work in the live demo instead of 404ing.
 - the frontend now runs on Solid 2 and peers. During the migration we found an fixed an issue: 
   - The host detail page's "Agent version" / "Init system" / "Last online" / hooks fields no longer freeze at first render, so they now follow live coordinator updates.
 - coordinator binaries are no longer published for Intel macOS: GitHub's macOS runner pool is currently short on capacity, and this drops long running macOS jobs, so Darwin *coordinators* are now Apple Silicon only. The Intel macOS host agent is unaffected — it is still built and embedded into the coordinator, so Intel Macs still work fine as controlled hosts. If you actually run the coordinator on an Intel Mac, please open an issue and say so; the assumption behind this change is that nobody does.

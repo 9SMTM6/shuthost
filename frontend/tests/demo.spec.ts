@@ -118,6 +118,44 @@ test('host detail deep link and back navigation work under the mount', async ({
     await page.waitForSelector('#host-table-body');
 });
 
+test('lease take/release on the host detail page works in demo mode', async ({
+    page,
+}) => {
+    // The detail page's lease buttons must route through the demo backend like
+    // the hosts list does; before that they POSTed to /api/lease/..., which the
+    // demo service does not serve, so the click 404ed and nothing changed.
+    const leaseRequests: string[] = [];
+    page.on('request', (req) => {
+        if (req.url().includes('/api/lease')) leaseRequests.push(req.url());
+    });
+
+    await page.goto(`${base}/hosts/archive`);
+    await expect(page.locator('#host-leases-title')).toBeVisible();
+
+    await page
+        .getByRole('button', { name: 'Take web interface lease' })
+        .click();
+    await expect(
+        page.locator('tr[data-has-lease="true"]', { hasText: 'Web Interface' }),
+    ).toBeVisible();
+    await expect(
+        page.getByRole('button', { name: 'Release web interface lease' }),
+    ).toBeEnabled();
+
+    await page
+        .getByRole('button', { name: 'Release web interface lease' })
+        .click();
+    await expect(
+        page.locator('tr[data-has-lease="false"]', {
+            hasText: 'Web Interface',
+        }),
+    ).toBeVisible();
+
+    // Demo mode never talks to the real API for leases; the click must be
+    // handled entirely by the in-memory demo backend.
+    expect(leaseRequests).toEqual([]);
+});
+
 test('assets resolve under the mount', async ({ page }) => {
     await page.goto(`${base}/hosts`);
     await page.waitForSelector('#host-table-body');

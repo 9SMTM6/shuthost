@@ -1,16 +1,13 @@
 import { Power, PowerOff, TriangleAlert } from '@lucide/solid';
 import { useNavigate } from '@solidjs/router';
 import { createMemo, For, Show } from 'solid-js';
+import { updateLease } from '../helpers/apis/lease';
 import type { LeaseSource, Status } from '../helpers/appStore';
 import { state } from '../helpers/appStore';
 import { serverData } from '../helpers/dataIslands';
-import { demo, demoSubpath, isDemoMode } from '../helpers/demo';
+import { demoSubpath } from '../helpers/demo';
 import { hostHref } from '../helpers/routes';
-import {
-    ApiFetchUnauthorizedError,
-    apiFetch,
-    sortActiveFirst,
-} from '../helpers/utils';
+import { sortActiveFirst } from '../helpers/utils';
 import type { AnyComponent } from '../helpers/utils/solid';
 import agentGotchasHtml from '../htmlPartials/agent_install_requirements_gotchas.md?raw';
 import { AppLayout } from '../sharedComponents/App';
@@ -63,18 +60,6 @@ const makeInstallCommands = () => {
 // ==========================
 // Shared host helpers
 // ==========================
-
-const updateLease = async (hostName: string, action: 'take' | 'release') => {
-    if (isDemoMode) return demo.updateLease(hostName, action);
-    try {
-        await apiFetch(`/api/lease/${hostName}/${action}`, {
-            method: 'POST',
-        });
-    } catch (err) {
-        if (err instanceof ApiFetchUnauthorizedError) return;
-        console.error(`Failed to ${action} lease for ${hostName}:`, err);
-    }
-};
 
 const HostNameLink = ((props: { hostName: string; class?: string }) => (
     <a
