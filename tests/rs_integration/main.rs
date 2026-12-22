@@ -23,8 +23,9 @@ mod token_login;
 mod websocket;
 
 use core::time::Duration;
-use std::{env, fs};
+use std::{env, fs, path};
 
+use futures_util::StreamExt as _;
 use secrecy::SecretString;
 
 use reqwest::{Client, StatusCode};
@@ -33,8 +34,10 @@ use common::{
     get_free_port, spawn_coordinator_with_config, spawn_host_agent_default, wait_for_agent_ready,
     wait_for_host_state, wait_for_listening,
 };
+use shuthost_coordinator::WsMessage;
 use shuthost_coordinator::app::HostState;
 use tokio::time;
+use tokio_tungstenite::connect_async;
 
 #[tokio::test]
 async fn coordinator_config_loads() {
@@ -101,15 +104,20 @@ async fn lease_persistence_across_restarts() {
     let agent_port = get_free_port();
     let agent_secret = "testsecret";
 
-    // Ensure clean start
-    drop(fs::remove_file(&db_path));
+    // Ensure clean start (including any SQLite WAL sidecars from a previous run)
+    remove_db_files(&db_path);
 
+    // NOTE: the DB is configured via the top-level `[db]` table. A `db_path`
+    // key under `[server]` is silently ignored and leaves persistence disabled.
     let config = format!(
         r#"
         [server]
         port = {coord_port}
         bind = "127.0.0.1"
-        db_path = "{}"
+
+        [db]
+        path = "{}"
+        enable = true
 
         [hosts]
         [hosts."{agent_id}"]
@@ -146,7 +154,31 @@ async fn lease_persistence_across_restarts() {
     let _coordinator_child2 = spawn_coordinator_with_config(coord_port, &config);
     wait_for_listening(coord_port, 5).await;
 
-    // Verify lease still exists after restart by trying to release it
+    // Verify the lease survived the restart by reading it back from the
+    // WebSocket `Initial` payload (populated from the DB by `load_leases` at
+    // startup). A release-API check alone would be vacuous: releasing a
+    // non-existent lease also returns success.
+    let ws_url = format!("ws://127.0.0.1:{coord_port}/ws");
+    let (ws_stream, _) = connect_async(ws_url)
+        .await
+        .expect("failed to connect websocket");
+    let (_write, mut read) = ws_stream.split();
+    let initial_msg = read.next().await.unwrap().unwrap();
+    let initial: WsMessage = serde_json::from_str(&initial_msg.to_string()).unwrap();
+    let WsMessage::Initial(payload) = initial else {
+        panic!("Expected Initial message after restart");
+    };
+    let lease_map = serde_json::to_value(&payload.lease_map).unwrap();
+    let host_leases = &lease_map[agent_id];
+    assert!(
+        host_leases
+            .as_array()
+            .is_some_and(|leases| leases.iter().any(|l| l["type"] == "WebInterface")),
+        "lease taken before restart should be reloaded from the DB after restart, \
+         got lease_map: {lease_map}"
+    );
+
+    // Releasing the restored lease should still work.
     let release_url = format!("http://127.0.0.1:{coord_port}/api/lease/{agent_id}/release");
     let resp = client
         .post(&release_url)
@@ -155,11 +187,18 @@ async fn lease_persistence_across_restarts() {
         .expect("failed to release lease");
     assert!(
         resp.status().is_success(),
-        "Lease should exist and be releasable after restart"
+        "Lease should be releasable after restart"
     );
 
     // Clean up
-    drop(fs::remove_file(&db_path));
+    remove_db_files(&db_path);
+}
+
+/// Removes a SQLite database file and its WAL sidecars (`-wal`, `-shm`) if present.
+fn remove_db_files(db_path: &path::Path) {
+    drop(fs::remove_file(db_path));
+    drop(fs::remove_file(format!("{}-wal", db_path.display())));
+    drop(fs::remove_file(format!("{}-shm", db_path.display())));
 }
 
 #[tokio::test]
