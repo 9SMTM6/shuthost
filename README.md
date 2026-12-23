@@ -238,6 +238,9 @@ These are generated or validated automatically as part of the test suite, and th
   * https://crates.io/crates/ceviche
   * https://crates.io/crates/windows-service
   * https://crates.io/crates/planif
+* the warnings about unclean shutdowns etc. dont get properly cleaned up in the frontend
+* if sent to sleep for a time, the PWA state may be unclean, due to missed websocket messages.
+* adding client pages for some additional features might be helpful
 * add tests for push agents notifications
   * copilot:
     > New UDP startup broadcast handling (parsing, HMAC validation, override persistence, and status marking) is introduced without tests, while this module already has unit tests. Adding tests for valid/invalid packets, timestamp/HMAC failures, and the override update/clear behavior would help prevent regressions.
