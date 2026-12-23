@@ -10,6 +10,11 @@ after that is recorded by hand, as described in the [contributing guidelines](do
 
 ## [Unreleased]
 
+- **Potentially breaking:** 
+  - unknown keys and tables in the config file are now rejected instead of silently ignored. 
+  - `[server.auth]` must configure exactly one auth mode, which was previously documented but not enforced, and as a result, when more than one entry was defined, the winning configuration was not well defined.
+  - Also `cookie_secret` is now forbidden at top level `[server.auth]`, which was previously allowed - and read - but undocumented.
+- config hot reloading no longer dies after a failed reload: the watcher previously stopped watching the file entirely on the first parse/validation error; it now logs the error (deduplicating repeated identical failures) and keeps watching, applying the next successful reload.
 - Fix [only influences demo]: the take/release buttons on the host detail page now work in the live demo instead of 404ing.
 - the frontend now runs on Solid 2 and peers. During the migration we found an fixed an issue: 
   - The host detail page's "Agent version" / "Init system" / "Last online" / hooks fields no longer freeze at first render, so they now follow live coordinator updates.

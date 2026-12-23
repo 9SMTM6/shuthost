@@ -145,16 +145,19 @@ impl Runtime {
     /// # Errors
     ///
     /// This function will return an error if:
+    /// - The configured auth mode is ambiguous (more than one mode table configured)
     /// - The configured `cookie_secret` is not valid base64
     /// - The configured `cookie_secret` does not decode to exactly 32 bytes
     /// - Database operations fail when storing, retrieving, or deleting cookie secrets or auth tokens
     /// - A stored cookie secret in the database is corrupted (invalid base64 or wrong length)
     pub(crate) async fn from_config(
-        cfg: &AuthConfig,
+        cfg: Option<&AuthConfig>,
         db_pool: Option<&DbPool>,
     ) -> eyre::Result<Self> {
-        let cookie_key = setup_cookie_key(cfg.cookie_secret.as_ref(), db_pool).await?;
-        let mode = resolve_auth_mode(&cfg.mode, db_pool).await?;
+        let empty = AuthConfig::default();
+        let cfg = cfg.unwrap_or(&empty);
+        let cookie_key = setup_cookie_key(cfg.cookie_secret().as_ref(), db_pool).await?;
+        let mode = resolve_auth_mode(&cfg.mode()?, db_pool).await?;
 
         Ok(Self { mode, cookie_key })
     }
@@ -258,7 +261,7 @@ impl FromRef<AppState> for Key {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::AuthConfig;
+    use crate::config::{AuthConfig, TokenAuthConfig};
     use std::path::Path;
 
     async fn setup_db() -> eyre::Result<DbPool> {
@@ -283,15 +286,16 @@ mod tests {
 
         // Provide configured values -> they should cause DB entries to be removed
         let cfg = AuthConfig {
-            mode: AuthMode::Token {
+            token: Some(TokenAuthConfig {
                 token: cfg_token.clone(),
-            },
-            cookie_secret: Some(Arc::new(SecretString::from(
-                base64_gp_STANDARD.encode(Key::generate().master()),
-            ))),
+                cookie_secret: Some(Arc::new(SecretString::from(
+                    base64_gp_STANDARD.encode(Key::generate().master()),
+                ))),
+            }),
+            ..AuthConfig::default()
         };
 
-        let runtime = Runtime::from_config(&cfg, Some(&pool)).await.unwrap();
+        let runtime = Runtime::from_config(Some(&cfg), Some(&pool)).await.unwrap();
 
         // DB entries should be removed
         assert!(db::get_kv(&pool, KV_AUTH_TOKEN).await.unwrap().is_none());
@@ -310,11 +314,14 @@ mod tests {
 
         // invalid base64 value in config
         let cfg = AuthConfig {
-            mode: AuthMode::None,
-            cookie_secret: Some(Arc::new(SecretString::from("not-base64!!"))),
+            token: Some(TokenAuthConfig {
+                token: None,
+                cookie_secret: Some(Arc::new(SecretString::from("not-base64!!"))),
+            }),
+            ..AuthConfig::default()
         };
 
-        let res = Runtime::from_config(&cfg, Some(&pool)).await;
+        let res = Runtime::from_config(Some(&cfg), Some(&pool)).await;
         assert!(res.is_err());
     }
 }

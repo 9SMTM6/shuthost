@@ -1,8 +1,8 @@
---- example_config.toml	2026-06-07 15:19:56.583489617 +0200
-+++ example_config_external.toml	2026-07-21 19:22:09.006303716 +0200
-@@ -66,18 +66,18 @@
- # The default if none is configured is no authentication!
- # Only one authentication mode can be active at a time.
+--- example_config.toml	2026-12-23 13:48:52.868288779 +0100
++++ example_config_external.toml	2026-12-23 13:48:52.865885476 +0100
+@@ -70,18 +70,18 @@
+ # Only one authentication mode can be active at a time; a config that sets more than
+ # one (or an [server.auth] table with none) is rejected.
  
 -# TOKEN-BASED AUTHENTICATION
 -# Simple token authentication.
@@ -11,7 +11,7 @@
 -# For security, the token is only logged during initial generation, not when loaded from database.
 -[server.auth.token]
 -# token = "your-secure-token-here"  # Uncomment and set to avoid auto-generation
--# COOKIE SECRET (optional, applies to all auth modes except "external")
+-# COOKIE SECRET (optional, applies to token and OIDC auth but not "external")
 -# A base64-encoded 32-byte key used for signing session cookies.
 -# If omitted, a random key is generated on startup and persisted to database if available.
 -# Generate a secure key with: openssl rand -base64 32
@@ -23,7 +23,7 @@
 +# # For security, the token is only logged during initial generation, not when loaded from database.
 +# [server.auth.token]
 +# # token = "your-secure-token-here"  # Uncomment and set to avoid auto-generation
-+# # COOKIE SECRET (optional, applies to all auth modes except "external")
++# # COOKIE SECRET (optional, applies to token and OIDC auth but not "external")
 +# # A base64-encoded 32-byte key used for signing session cookies.
 +# # If omitted, a random key is generated on startup and persisted to database if available.
 +# # Generate a secure key with: openssl rand -base64 32
@@ -31,8 +31,8 @@
  
  # # ALTERNATIVE: OPENID CONNECT (OIDC) AUTHENTICATION
  # # OIDC authentication using authorization code flow with PKCE as a confidential client.
-@@ -98,13 +98,13 @@
- # # Generate a secure key with: openssl rand -base64 32
+@@ -99,13 +99,13 @@
+ # # COOKIE SECRET (optional) - see the token section above.
  # # cookie_secret = "base64-encoded-32-byte-key-here"
  
 -# # EXTERNAL AUTHENTICATION

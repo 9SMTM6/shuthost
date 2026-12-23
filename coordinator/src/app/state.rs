@@ -365,8 +365,9 @@ pub(super) async fn initialize_state(
     let host_overrides = load_host_overrides(db_pool.as_ref(), &initial_config).await?;
     let host_install_info = load_host_install_info(db_pool.as_ref()).await?;
 
-    let auth_runtime =
-        Arc::new(auth::Runtime::from_config(&initial_config.server.auth, db_pool.as_ref()).await?);
+    let auth_runtime = Arc::new(
+        auth::Runtime::from_config(initial_config.server.auth.as_ref(), db_pool.as_ref()).await?,
+    );
 
     let tls_opt = match initial_config.server.tls {
         Some(ref tls_cfg @ TlsConfig { enable: true, .. }) => Some(tls_cfg.clone()),

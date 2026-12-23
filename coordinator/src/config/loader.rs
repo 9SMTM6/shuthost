@@ -29,6 +29,9 @@ pub(crate) async fn load<P: AsRef<Path>>(path: P) -> eyre::Result<ControllerConf
         "Failed to parse config as TOML at: {}",
         path_ref.display()
     ))?;
+    config
+        .validate()
+        .wrap_err(format!("Invalid config at: {}", path_ref.display()))?;
     Ok(config)
 }
 
@@ -177,18 +180,24 @@ mod tests {
         assert_eq!(cfg.server.port, 8080);
         assert_eq!(cfg.server.bind, "127.0.0.1");
         assert_eq!(cfg.db, Some(DbConfig::default()));
-        assert!(matches!(cfg.server.auth.mode, AuthMode::Token { .. }));
+        let auth = cfg.server.auth.as_ref().expect("auth table present");
+        assert!(matches!(auth.mode().unwrap(), AuthMode::Token { .. }));
     }
 
     fn apply_patch_to_example_config(name: &str) -> PathBuf {
         let temp_file = env::temp_dir().join(format!("test_example_config_{name}.toml"));
         fs::copy("../docs/examples/example_config.toml", &temp_file).unwrap();
-        Command::new("patch")
+        let status = Command::new("patch")
             .arg("-i")
             .arg(format!("../docs/examples/example_config_{name}.toml.patch"))
             .arg(&temp_file)
             .status()
             .unwrap();
+        assert!(
+            status.success(),
+            "patch example_config_{name}.toml.patch failed to apply cleanly; \
+             regenerate it with `just update_test_config_diffs` in docs/examples/"
+        );
         temp_file
     }
 
@@ -315,7 +324,7 @@ mod tests {
             .await
             .expect("Failed to load example_config_external.toml");
         assert_eq!(
-            cfg.server.auth.mode,
+            cfg.server.auth.as_ref().unwrap().mode().unwrap(),
             AuthMode::External {
                 exceptions_version: 0
             }
@@ -329,13 +338,218 @@ mod tests {
             .await
             .expect("Failed to load example_config_oidc.toml");
         assert_eq!(
-            cfg.server.auth.mode,
+            cfg.server.auth.as_ref().unwrap().mode().unwrap(),
             AuthMode::Oidc(OidcConfig {
                 issuer: "https://your-oidc-provider.com/realms/your-realm".to_string(),
                 client_id: "shuthost".to_string(),
                 client_secret: Arc::new(SecretString::from("your-client-secret")),
-                scopes: vec!["openid".to_string(), "profile".to_string()]
+                scopes: vec!["openid".to_string(), "profile".to_string()],
+                cookie_secret: None,
             })
         );
+    }
+
+    /// Writes `toml_str` to a uniquely-named temp file and loads it.
+    async fn load_from_str(name: &str, toml_str: &str) -> eyre::Result<ControllerConfig> {
+        let tmp = env::temp_dir().join(format!("test_config_{name}.toml"));
+        fs::write(&tmp, toml_str).unwrap();
+        load(&tmp).await
+    }
+
+    /// Asserts that loading `toml_str` fails and the full error chain contains `needle`.
+    async fn assert_load_fails_containing(name: &str, toml_str: &str, needle: &str) {
+        let err = load_from_str(name, toml_str)
+            .await
+            .expect_err("expected load to fail");
+        let chain = format!("{err:#}");
+        assert!(
+            chain.contains(needle),
+            "error chain {chain:?} does not contain {needle:?}"
+        );
+    }
+
+    /// One case per config type annotated with `deny_unknown_fields`, asserting that
+    /// an unknown key in that section is rejected and that the error names it.
+    ///
+    /// Serde's attribute is well tested upstream, so each type gets exactly one case:
+    /// these exist to catch a section losing its annotation, or a new section being
+    /// added without one — not to re-test serde.
+    #[tokio::test]
+    async fn unknown_config_keys_are_rejected() {
+        let cases: &[(&str, &str, &str)] = &[
+            (
+                "ControllerConfig",
+                "[server]\n[hosts]\n[clients]\n[bogus]\nx = 1\n",
+                "bogus",
+            ),
+            (
+                "ServerConfig",
+                "[server]\nprot = 1\n[hosts]\n[clients]\n",
+                "prot",
+            ),
+            (
+                "RuntimeConfig",
+                "[server]\n[server.runtime]\ndefault_wake_timeout_sec = 5\n[hosts]\n[clients]\n",
+                "default_wake_timeout_sec",
+            ),
+            (
+                "TlsConfig",
+                "[server]\n[server.tls]\ncert_pathx = \"a\"\n[hosts]\n[clients]\n",
+                "cert_pathx",
+            ),
+            (
+                "DbConfig",
+                "[db]\npathx = \"a\"\n[server]\n[hosts]\n[clients]\n",
+                "pathx",
+            ),
+            (
+                "Host",
+                "[server]\n[hosts.h]\nip = \"1.2.3.4\"\nmac = \"aa\"\nport = 1\nshared_secret = \"s\"\nipp = \"2\"\n[clients]\n",
+                "ipp",
+            ),
+            (
+                "Client",
+                "[server]\n[hosts]\n[clients.c]\nshared_secrets = \"s\"\n",
+                "shared_secrets",
+            ),
+            // cookie_secret used to be accepted at this level; it belongs only inside
+            // the active mode table now.
+            (
+                "AuthConfig",
+                "[server]\n[server.auth]\ncookie_secret = \"c\"\n[server.auth.token]\n[hosts]\n[clients]\n",
+                "cookie_secret",
+            ),
+            (
+                "TokenAuthConfig",
+                "[server]\n[server.auth.token]\ntokne = \"a\"\n[hosts]\n[clients]\n",
+                "tokne",
+            ),
+            (
+                "OidcConfig",
+                "[server]\n[server.auth.oidc]\nissuer = \"x\"\nclient_secret = \"s\"\nclient_idd = \"y\"\n[hosts]\n[clients]\n",
+                "client_idd",
+            ),
+            (
+                "ExternalAuthConfig",
+                "[server]\n[server.auth.external]\nexception_version = 0\n[hosts]\n[clients]\n",
+                "exception_version",
+            ),
+            (
+                "NotificationsConfig",
+                "[server]\n[hosts]\n[clients]\n[notifications]\nbogus = 1\n",
+                "bogus",
+            ),
+            (
+                "WebhookConfig",
+                "[server]\n[hosts]\n[clients]\n[[notifications.webhooks]]\nurls = \"u\"\n",
+                "urls",
+            ),
+            // A typo in a HookConfig sibling key (e.g. `delay_sec`) is rejected here
+            // too, but the message lists the action's fields; see HookConfig docs.
+            (
+                "HookAction",
+                "[server]\n[hosts.h]\nip = \"1\"\nmac = \"aa\"\nport = 1\nshared_secret = \"s\"\n[hosts.h.pre_startup]\ntype = \"exec\"\nprogram = \"/bin/true\"\nbogus = 1\n[clients]\n",
+                "bogus",
+            ),
+        ];
+        for &(ty, config, key) in cases {
+            assert_load_fails_containing(
+                &format!("unknown_{ty}"),
+                config,
+                &format!("unknown field `{key}`"),
+            )
+            .await;
+        }
+    }
+
+    /// `WebhookEventFilter` is `#[serde(untagged)]`, so an unknown key inside an
+    /// inline event filter loses the detail of [`crate::config::StructuredEventFilter`]'s
+    /// `deny_unknown_fields` and surfaces only as a variant mismatch. Rejection still
+    /// happens; this case is separate from the table above because the expected error
+    /// differs, and it pins the limitation described in `WebhookEventFilter`'s docs.
+    #[tokio::test]
+    async fn unknown_event_filter_key_is_rejected_opaquely() {
+        let err = load_from_str(
+            "unknown_event_filter",
+            "[server]\n[hosts]\n[clients]\n[[notifications.webhooks]]\nurl = \"u\"\nevents = [{ type = \"online_for\", duraton_secs = 3 }]\n",
+        )
+        .await
+        .expect_err("expected load to fail");
+        let chain = format!("{err:#}");
+        assert!(
+            chain.contains("did not match any variant"),
+            "error chain {chain:?} does not indicate a variant mismatch"
+        );
+    }
+
+    #[tokio::test]
+    async fn multiple_auth_modes_are_rejected() {
+        assert_load_fails_containing(
+            "multi_auth",
+            "[server]\n[server.auth.token]\n[server.auth.oidc]\nissuer = \"x\"\nclient_secret = \"s\"\n[hosts]\n[clients]\n",
+            "more than one authentication mode",
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn empty_auth_table_is_rejected() {
+        assert_load_fails_containing(
+            "empty_auth",
+            "[server]\n[server.auth]\n[hosts]\n[clients]\n",
+            "declares no mode table",
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn cookie_secret_is_read_from_the_mode_table() {
+        let cfg = load_from_str(
+            "cookie_in_token",
+            "[server]\n[server.auth.token]\ntoken = \"t\"\ncookie_secret = \"c\"\n[hosts]\n[clients]\n",
+        )
+        .await
+        .expect("cookie_secret inside mode table should parse");
+        let auth = cfg.server.auth.as_ref().expect("auth present");
+        assert_eq!(
+            auth.cookie_secret().unwrap().expose_secret(),
+            "c",
+            "cookie_secret should be picked up from the token table"
+        );
+        assert!(matches!(auth.mode().unwrap(), AuthMode::Token { .. }));
+
+        let cfg = load_from_str(
+            "cookie_in_oidc",
+            "[server]\n[server.auth.oidc]\nissuer = \"x\"\nclient_secret = \"s\"\ncookie_secret = \"c2\"\n[hosts]\n[clients]\n",
+        )
+        .await
+        .expect("cookie_secret inside the OIDC table should parse");
+        assert_eq!(
+            cfg.server
+                .auth
+                .unwrap()
+                .cookie_secret()
+                .unwrap()
+                .expose_secret(),
+            "c2"
+        );
+
+        // External auth does not use coordinator-owned cookies.
+        let cfg = load_from_str(
+            "cookie_in_external",
+            "[server]\n[server.auth.external]\nexceptions_version = 1\n[hosts]\n[clients]\n",
+        )
+        .await
+        .expect("external auth should parse");
+        assert!(
+            cfg.server.auth.unwrap().cookie_secret().is_none(),
+            "external has no cookie_secret"
+        );
+
+        // Absent [server.auth] disables auth.
+        let cfg = load_from_str("auth_absent", "[server]\n[hosts]\n[clients]\n")
+            .await
+            .expect("absent auth should parse");
+        assert!(cfg.server.auth.is_none());
     }
 }

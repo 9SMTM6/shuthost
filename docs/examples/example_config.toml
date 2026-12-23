@@ -9,6 +9,9 @@
 # The configuration contains shared secrets for the clients and the hosts, which allow anyone on your LAN or even the Internet to issue shutdown commands.
 #
 # The configuration is in TOML format. Lines starting with '#' are comments and are ignored.
+# Unknown keys or tables are rejected: the coordinator refuses to start, and the hot-reload
+# watcher keeps the previous configuration in effect, if the file contains a typo or a key
+# that this version does not know about.
 #
 # =============================================================================
 # SERVER CONFIGURATION
@@ -64,7 +67,8 @@ bind = "127.0.0.1"
 # =============================================================================
 # The [server.auth] table configures authentication for the WebUI.
 # The default if none is configured is no authentication!
-# Only one authentication mode can be active at a time.
+# Only one authentication mode can be active at a time; a config that sets more than
+# one (or an [server.auth] table with none) is rejected.
 
 # TOKEN-BASED AUTHENTICATION
 # Simple token authentication.
@@ -73,7 +77,7 @@ bind = "127.0.0.1"
 # For security, the token is only logged during initial generation, not when loaded from database.
 [server.auth.token]
 # token = "your-secure-token-here"  # Uncomment and set to avoid auto-generation
-# COOKIE SECRET (optional, applies to all auth modes except "external")
+# COOKIE SECRET (optional, applies to token and OIDC auth but not "external")
 # A base64-encoded 32-byte key used for signing session cookies.
 # If omitted, a random key is generated on startup and persisted to database if available.
 # Generate a secure key with: openssl rand -base64 32
@@ -92,10 +96,7 @@ bind = "127.0.0.1"
 # client_secret = "your-client-secret"
 # # Default: ["openid", "profile"]
 # # scopes = ["openid", "profile"]
-# # COOKIE SECRET (optional, applies to all auth modes except "external")
-# # A base64-encoded 32-byte key used for signing session cookies.
-# # If omitted, a random key is generated on startup and persisted to database if available.
-# # Generate a secure key with: openssl rand -base64 32
+# # COOKIE SECRET (optional) - see the token section above.
 # # cookie_secret = "base64-encoded-32-byte-key-here"
 
 # # EXTERNAL AUTHENTICATION

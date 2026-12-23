@@ -1,6 +1,6 @@
---- example_config.toml	2026-06-07 15:19:56.583489617 +0200
-+++ example_config_with_client_and_host.toml	2026-07-21 19:22:08.996495772 +0200
-@@ -160,55 +160,55 @@
+--- example_config.toml	2026-12-23 13:48:52.868288779 +0100
++++ example_config_with_client_and_host.toml	2026-12-23 13:48:52.867163216 +0100
+@@ -161,55 +161,55 @@
  # The host agent installer will print the exact configuration line you need to add here.
  # Simply copy and paste it into this file.
  [hosts]
@@ -105,7 +105,7 @@
  
  # # =============================================================================
  # # NOTIFICATIONS CONFIGURATION
-@@ -251,9 +251,9 @@
+@@ -252,9 +252,9 @@
  # The client installer will print the exact configuration line you need to add here.
  # Simply copy and paste it into this file.
  [clients]

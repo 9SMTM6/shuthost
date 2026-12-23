@@ -26,7 +26,7 @@ use crate::{
         AppState, HostActorHandle, LeaseMap, LeaseStore, OperationFailureStore, RwMap,
         shutdown_signal,
     },
-    config::{AuthConfig, ControllerConfig, RuntimeConfig},
+    config::{ControllerConfig, RuntimeConfig},
     http::{
         assets::{UiMode, render_ui_html},
         auth,
@@ -47,7 +47,7 @@ async fn demo_app_state() -> AppState {
         host_overrides: RwMap::default(),
         host_install_info: RwMap::default(),
         auth: Arc::new(
-            auth::Runtime::from_config(&AuthConfig::default(), None)
+            auth::Runtime::from_config(None, None)
                 .await
                 .expect("failed to initialize auth runtime"),
         ),

@@ -12,7 +12,7 @@ use std::{
 use eyre::{Result, WrapErr as _};
 use notify::{EventKind, RecursiveMode, Watcher as _};
 use tokio::sync::mpsc::unbounded_channel;
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 use super::state::{ConfigRx, ConfigTx};
 use crate::{
@@ -96,6 +96,10 @@ pub(super) async fn watch_config_file(path: PathBuf, tx: ConfigTx) {
     // Receiver used to read the current effective config for change comparisons
     let rx = tx.subscribe();
 
+    // Last reload failure's full error chain, used to downgrade repeated identical
+    // errors to debug level (an editor re-saving a broken file fires on every event).
+    let mut last_error: Option<String> = None;
+
     // Get the filename to match against, as a fallback for path comparison issues
     let config_filename = path.file_name().expect("Config file must have a filename");
 
@@ -132,9 +136,21 @@ pub(super) async fn watch_config_file(path: PathBuf, tx: ConfigTx) {
                 false
             });
 
-            if matches_config && let Err(e) = process_config_change(&path, &tx, &rx).await {
-                error!(?e, "Failed to process config change");
-                break;
+            if matches_config {
+                match process_config_change(&path, &tx, &rx).await {
+                    Ok(()) => last_error = None,
+                    Err(e) => {
+                        let msg = format!("{e:#}");
+                        if last_error.as_deref() == Some(msg.as_str()) {
+                            debug!("Config reload still failing (same error as before): {msg}");
+                        } else {
+                            error!(
+                                "Failed to process config change; the previous configuration remains in effect: {msg}"
+                            );
+                            last_error = Some(msg);
+                        }
+                    }
+                }
             }
         }
     }

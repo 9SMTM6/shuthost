@@ -163,6 +163,103 @@ async fn websocket_config_updates() {
 }
 
 #[tokio::test]
+async fn config_reload_survives_invalid_edit() {
+    let port = get_free_port();
+    let shared_secret = "secret";
+    let config_path = env::temp_dir().join(format!("ws_bad_reload_config_{port}.toml"));
+    let initial_config = format!(
+        r#"
+        [server]
+        port = {port}
+        bind = "127.0.0.1"
+
+        [hosts]
+
+        [clients]
+    "#
+    );
+    fs::write(&config_path, &initial_config)
+        .await
+        .expect("failed to write config");
+
+    let _child = spawn_coordinator_with_config_file(&config_path, port);
+    wait_for_listening(port, 5).await;
+
+    let url = format!("ws://127.0.0.1:{port}/ws");
+    let (ws_stream, _) = connect_async(url)
+        .await
+        .expect("failed to connect websocket");
+    let (_write, mut read) = ws_stream.split();
+    // Drain the Initial message so we only look at subsequent updates.
+    let _initial = read.next().await.unwrap().unwrap();
+
+    // An edit containing an unknown key must be rejected outright…
+    let invalid_config = format!(
+        r#"
+        [server]
+        port = {port}
+        bind = "127.0.0.1"
+
+        [hosts.broken]
+        ip = "192.168.1.1"
+        mac = "00:11:22:33:44:55"
+        port = 8080
+        shared_secret = "{shared_secret}"
+        bogus_key = 1
+
+        [clients]
+    "#
+    );
+    fs::write(&config_path, &invalid_config)
+        .await
+        .expect("failed to update config");
+    // Give the watcher a moment to observe (and reject) the invalid file.
+    time::sleep(Duration::from_secs(1)).await;
+
+    // …and must not kill the watcher: a following valid edit still applies.
+    let valid_config = format!(
+        r#"
+        [server]
+        port = {port}
+        bind = "127.0.0.1"
+
+        [hosts.afterbad]
+        ip = "192.168.1.2"
+        mac = "00:11:22:33:44:66"
+        port = 8080
+        shared_secret = "{shared_secret}"
+
+        [clients]
+    "#
+    );
+    fs::write(&config_path, &valid_config)
+        .await
+        .expect("failed to update config");
+
+    let mut recovered = false;
+    let timeout = time::timeout(Duration::from_secs(10), async {
+        while let Some(msg) = read.next().await {
+            let msg = msg.unwrap();
+            if let Message::Text(text) = msg {
+                let ws_msg: WsMessage = serde_json::from_str(&text).unwrap();
+                if let WsMessage::ConfigChanged(dynamic) = ws_msg {
+                    assert_eq!(dynamic.hosts, vec!["afterbad".to_string()]);
+                    recovered = true;
+                    break;
+                }
+            }
+        }
+    })
+    .await;
+
+    assert!(timeout.is_ok(), "Timeout waiting for ConfigChanged message");
+    assert!(
+        recovered,
+        "watcher did not apply a valid edit after an invalid one"
+    );
+}
+
+#[tokio::test]
 async fn websocket_host_status_changes() {
     let coord_port = get_free_port();
     let agent_port = get_free_port();

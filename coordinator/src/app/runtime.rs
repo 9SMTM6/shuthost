@@ -1223,7 +1223,7 @@ mod tests {
     // -----------------------------------------------------------------
 
     use crate::app::{LeaseStore, OperationFailureStore, RwMap};
-    use crate::config::{AuthConfig, ControllerConfig, RuntimeConfig};
+    use crate::config::{ControllerConfig, RuntimeConfig};
     use crate::http::auth;
     use secrecy::SecretString;
     use shuthost_common::{StartupBroadcast, sign_hmac, unix_time_seconds};
@@ -1310,7 +1310,7 @@ mod tests {
             host_overrides: RwMap::default(),
             host_install_info: RwMap::default(),
             auth: Arc::new(
-                auth::Runtime::from_config(&AuthConfig::default(), None)
+                auth::Runtime::from_config(None, None)
                     .await
                     .expect("failed to initialize auth runtime"),
             ),

@@ -1,6 +1,6 @@
---- example_config.toml	2026-06-07 15:19:56.583489617 +0200
-+++ example_config_webhooks.toml	2026-07-21 19:22:09.014794567 +0200
-@@ -210,37 +210,37 @@
+--- example_config.toml	2026-12-23 13:48:52.868288779 +0100
++++ example_config_webhooks.toml	2026-12-23 13:48:52.866558338 +0100
+@@ -211,37 +211,37 @@
  #     post_shutdown.method = "POST"        # optional; defaults to POST
  #     post_shutdown.body = '{"on":false}'  # optional; raw string body for POST requests
  

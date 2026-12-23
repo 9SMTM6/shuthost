@@ -14,8 +14,13 @@ use secrecy::{ExposeSecret as _, SecretString};
 use serde::{Deserialize, de};
 
 /// Action to execute as a pre-startup or post-shutdown hook.
+///
+/// `deny_unknown_fields` lives here (rather than on [`HookConfig`]) because serde
+/// cannot combine it with the `flatten` in `HookConfig`. It still catches typos in
+/// `HookConfig`'s own keys (e.g. `delay_sec`), but the error message lists the
+/// expected *action* fields, not `delay_secs`/`timeout_secs` — a known limitation.
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum HookAction {
     /// Directly execute a program with arguments — no shell involved.
     Exec {
@@ -40,6 +45,10 @@ pub(crate) enum HookAction {
 }
 
 /// Configuration for a single pre-startup or post-shutdown hook.
+///
+/// Note: because the action is flattened in, this struct cannot use
+/// `deny_unknown_fields` itself; see [`HookAction`] for how unknown keys are
+/// still rejected (with a slightly misleading hint about expected keys).
 #[derive(Debug, Deserialize, Clone, PartialEq)]
 pub(crate) struct HookConfig {
     /// The action to execute.
@@ -73,6 +82,7 @@ const fn default_hook_timeout_secs() -> u64 {
 
 /// Represents a configured host entry with network and security parameters.
 #[derive(Debug, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Host {
     /// IP address of the host agent.
     pub ip: String,
@@ -122,6 +132,7 @@ impl PartialEq for Host {
 
 /// Configuration for a client with its shared secret.
 #[derive(Debug, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Client {
     /// Shared secret used for authenticating callbacks.
     pub shared_secret: Arc<SecretString>,
@@ -137,7 +148,7 @@ impl PartialEq for Client {
 ///
 /// These are read once at startup (restart required to change them).
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub(crate) struct RuntimeConfig {
     /// Default seconds to wait for a host to come online after sending `WoL` packets.
     /// Can be overridden per host with `wake_timeout_secs`.
@@ -168,7 +179,7 @@ impl Default for RuntimeConfig {
 
 /// HTTP server binding configuration section.
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub(crate) struct ServerConfig {
     /// TCP port for the web control service.
     pub port: u16,
@@ -178,8 +189,10 @@ pub(crate) struct ServerConfig {
     pub bind: String,
     /// Optional TLS configuration for serving HTTPS.
     pub tls: Option<TlsConfig>,
-    /// Authentication configuration (defaults to no auth when omitted)
-    pub auth: AuthConfig,
+    /// Authentication configuration. When the `[server.auth]` table is absent
+    /// (i.e. this is `None`), authentication is disabled. When present, it must
+    /// configure exactly one auth mode; see [`ControllerConfig::validate`].
+    pub auth: Option<AuthConfig>,
     /// Runtime tuning parameters (poll intervals, default timeouts, etc.).
     pub runtime: RuntimeConfig,
     /// When `false`, disables the periodic GitHub release check. Defaults to `true`.
@@ -193,7 +206,7 @@ impl Default for ServerConfig {
             bind: "127.0.0.1".to_string(),
             broadcast_port: shuthost_common::DEFAULT_COORDINATOR_BROADCAST_PORT,
             tls: None,
-            auth: AuthConfig::default(),
+            auth: None,
             runtime: RuntimeConfig::default(),
             check_for_updates: true,
         }
@@ -204,7 +217,7 @@ impl Default for ServerConfig {
 ///
 /// Paths in the config are interpreted relative to the config file when not absolute.
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub(crate) struct TlsConfig {
     /// Optional path to a certificate PEM file. If present, enables TLS when paired with `key_path`.
     pub cert_path: String,
@@ -234,7 +247,7 @@ impl Default for TlsConfig {
 
 /// Configuration for an optional local `SQLite` database.
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub(crate) struct DbConfig {
     /// Path to the `SQLite` database file. Relative paths are resolved relative to the config file.
     pub path: String,
@@ -309,6 +322,7 @@ fn normalize_path(path: &Path) -> PathBuf {
 /// Stored OIDC configuration. Keeping this around allows the runtime to
 /// rebuild the client if discovery needs to be retried - e.g. on JWKS failure.
 #[derive(Debug, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct OidcConfig {
     pub issuer: String,
     #[serde(default = "default_oidc_client_id")]
@@ -316,14 +330,80 @@ pub(crate) struct OidcConfig {
     pub client_secret: Arc<SecretString>,
     #[serde(default = "default_oidc_scopes")]
     pub scopes: Vec<String>,
+    /// Optional cookie signing key; see [`TokenAuthConfig::cookie_secret`].
+    #[serde(default)]
+    pub cookie_secret: Option<Arc<SecretString>>,
 }
 
-/// Supported authentication modes for the Web UI
-#[derive(Debug, Deserialize, Clone, Default)]
-#[serde(rename_all = "lowercase")]
+impl PartialEq for OidcConfig {
+    fn eq(&self, other: &Self) -> bool {
+        self.issuer == other.issuer
+            && self.client_id == other.client_id
+            && self.client_secret.expose_secret() == other.client_secret.expose_secret()
+            && self.scopes == other.scopes
+            && secret_eq(self.cookie_secret.as_ref(), other.cookie_secret.as_ref())
+    }
+}
+
+/// Token authentication mode table (`[server.auth.token]`).
+#[derive(Debug, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TokenAuthConfig {
+    /// Static token. If omitted or `null`, a random token will be generated and
+    /// logged on startup. The token persists across restarts when a database is
+    /// configured, otherwise it's regenerated each startup.
+    #[serde(default)]
+    pub token: Option<Arc<SecretString>>,
+    /// Optional base64-encoded cookie key (32 bytes) used for signing session
+    /// cookies. If omitted, a random key is generated on startup and persisted
+    /// to the database when one is available.
+    ///
+    /// This is only meaningful for the token and OIDC modes; external auth does
+    /// not issue coordinator-owned cookies.
+    #[serde(default)]
+    pub cookie_secret: Option<Arc<SecretString>>,
+}
+
+impl PartialEq for TokenAuthConfig {
+    fn eq(&self, other: &Self) -> bool {
+        secret_eq(self.token.as_ref(), other.token.as_ref())
+            && secret_eq(self.cookie_secret.as_ref(), other.cookie_secret.as_ref())
+    }
+}
+
+/// External authentication mode table (`[server.auth.external]`).
+///
+/// Use when authentication is handled by a reverse proxy or external provider.
+/// The coordinator will trust the proxy to authenticate requests; you must
+/// configure the proxy to protect all routes except the listed exceptions.
+///
+/// This mode does not issue coordinator-owned cookies, so it has no
+/// `cookie_secret`.
+#[derive(Debug, Deserialize, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ExternalAuthConfig {
+    /// Records which set/level of exceptions the operator acknowledged;
+    /// the UI will show a warning when this doesn't match the current
+    /// expected version so operators can update their proxy rules.
+    pub exceptions_version: u32,
+}
+
+/// Compares two optional secrets by their exposed values.
+fn secret_eq(a: Option<&Arc<SecretString>>, b: Option<&Arc<SecretString>>) -> bool {
+    match (a, b) {
+        (Some(x), Some(y)) => x.expose_secret() == y.expose_secret(),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// The resolved authentication mode for the Web UI, derived from the
+/// `[server.auth]` tables by [`AuthConfig::mode`]. This is not deserialized
+/// directly; the table names in the config file are the operator-facing names.
+#[derive(Debug, Clone)]
 pub(crate) enum AuthMode {
-    /// No authentication, everything is public
-    #[default]
+    /// Authentication is disabled. Internal marker for "no `[server.auth]` table
+    /// was configured"; there is no way to write this mode in the config file.
     None,
     /// Simple token based auth. If token is not provided, a random token will be generated and logged on startup.
     /// The token persists across restarts when a database is configured, otherwise it's regenerated each startup.
@@ -345,17 +425,10 @@ impl PartialEq for AuthMode {
         use AuthMode as AM;
         match (self, other) {
             (&AM::None, &AM::None) => true,
-            (&AM::Token { token: ref t1 }, &AM::Token { token: ref t2 }) => match (t1, t2) {
-                (&Some(ref s1), &Some(ref s2)) => s1.expose_secret() == s2.expose_secret(),
-                (&None, &None) => true,
-                _ => false,
-            },
-            (&AM::Oidc(ref cfg1), &AM::Oidc(ref cfg2)) => {
-                cfg1.issuer == cfg2.issuer
-                    && cfg1.client_id == cfg2.client_id
-                    && cfg1.client_secret.expose_secret() == cfg2.client_secret.expose_secret()
-                    && cfg1.scopes == cfg2.scopes
+            (&AM::Token { token: ref t1 }, &AM::Token { token: ref t2 }) => {
+                secret_eq(t1.as_ref(), t2.as_ref())
             }
+            (&AM::Oidc(ref c1), &AM::Oidc(ref c2)) => c1 == c2,
             (
                 &AM::External {
                     exceptions_version: v1,
@@ -378,25 +451,69 @@ fn default_oidc_client_id() -> String {
     "shuthost".to_string()
 }
 
-/// Authentication configuration wrapper
-#[derive(Debug, Deserialize, Clone, Default)]
+/// Authentication configuration (`[server.auth]` table).
+///
+/// Exactly one of the `token`, `oidc`, or `external` sub-tables may be present;
+/// [`AuthConfig::mode`] rejects configurations with more than one, and
+/// [`ControllerConfig::validate`] additionally rejects an empty `[server.auth]`
+/// table.
+#[derive(Debug, Deserialize, Clone, Default, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct AuthConfig {
-    #[serde(flatten)]
-    pub mode: AuthMode,
-    /// Optional base64-encoded cookie key (32 bytes). If omitted, a random key is generated and persisted to database if available.
+    /// Token-based authentication.
     #[serde(default)]
-    pub cookie_secret: Option<Arc<SecretString>>,
+    pub token: Option<TokenAuthConfig>,
+    /// OIDC authentication.
+    #[serde(default)]
+    pub oidc: Option<OidcConfig>,
+    /// External (reverse proxy) authentication.
+    #[serde(default)]
+    pub external: Option<ExternalAuthConfig>,
 }
 
-impl PartialEq for AuthConfig {
-    fn eq(&self, other: &Self) -> bool {
-        self.mode == other.mode && {
-            match (&self.cookie_secret, &other.cookie_secret) {
-                (&Some(ref s1), &Some(ref s2)) => s1.expose_secret() == s2.expose_secret(),
-                (&None, &None) => true,
-                _ => false,
+impl AuthConfig {
+    /// Resolves the configured authentication mode.
+    ///
+    /// Returns [`AuthMode::None`] when no mode table is present, which only
+    /// happens when the `[server.auth]` table itself is absent — a present but
+    /// empty table is rejected by [`ControllerConfig::validate`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if more than one mode table is configured.
+    pub(crate) fn mode(&self) -> eyre::Result<AuthMode> {
+        let present = usize::from(self.token.is_some())
+            + usize::from(self.oidc.is_some())
+            + usize::from(self.external.is_some());
+        eyre::ensure!(
+            present <= 1,
+            "[server.auth] configures more than one authentication mode; \
+             token, oidc, and external are mutually exclusive"
+        );
+        Ok(if let Some(token) = self.token.as_ref() {
+            AuthMode::Token {
+                token: token.token.clone(),
             }
+        } else if let Some(oidc) = self.oidc.as_ref() {
+            AuthMode::Oidc(oidc.clone())
+        } else if let Some(external) = self.external.as_ref() {
+            AuthMode::External {
+                exceptions_version: external.exceptions_version,
+            }
+        } else {
+            AuthMode::None
+        })
+    }
+
+    /// The `cookie_secret` configured in the active mode table, if any.
+    pub(crate) fn cookie_secret(&self) -> Option<Arc<SecretString>> {
+        if let Some(token) = self.token.as_ref() {
+            return token.cookie_secret.clone();
         }
+        if let Some(oidc) = self.oidc.as_ref() {
+            return oidc.cookie_secret.clone();
+        }
+        None
     }
 }
 
@@ -413,7 +530,7 @@ pub(crate) type Hosts = Option<Vec<String>>;
 /// A structured (table) event filter, allowing host scoping and carrying
 /// extra data for event types that need it (e.g. `OnlineFor`).
 #[derive(Debug, Deserialize, Clone, PartialEq)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum StructuredEventFilter {
     Unscheduled {
         #[serde(default)]
@@ -434,8 +551,11 @@ pub(crate) enum StructuredEventFilter {
 /// table (`{ type = "online_for", duration_secs = 300 }`).
 ///
 /// Serde tries `Simple` first (string match) and falls back to `Structured` (table).
-/// Note: `#[serde(untagged)]` produces poor error messages on typos — acceptable for
-/// a config file where the operator can inspect the file directly.
+/// Note: `#[serde(untagged)]` produces poor error messages on typos — even though
+/// [`StructuredEventFilter`] uses `deny_unknown_fields`, an unknown key inside an
+/// inline table surfaces only as "data did not match any variant of untagged enum
+/// `WebhookEventFilter`". Acceptable for a config file where the operator can
+/// inspect the file directly.
 #[derive(Debug, Deserialize, Clone, PartialEq)]
 #[serde(untagged)]
 pub(crate) enum WebhookEventFilter {
@@ -447,6 +567,7 @@ pub(crate) enum WebhookEventFilter {
 
 /// Configuration for a single webhook endpoint.
 #[derive(Debug, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct WebhookConfig {
     /// The URL to POST notifications to.
     pub url: String,
@@ -488,7 +609,7 @@ impl PartialEq for WebhookConfig {
 
 /// Top-level notifications configuration block.
 #[derive(Debug, Deserialize, Clone, PartialEq, Default)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub(crate) struct NotificationsConfig {
     /// List of webhook endpoints to fire on notification events.
     pub webhooks: Vec<WebhookConfig>,
@@ -497,6 +618,7 @@ pub(crate) struct NotificationsConfig {
 /// Root config structure for the coordinator, including server settings, hosts, and clients.
 /// ```
 #[derive(Debug, Deserialize, Default, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct ControllerConfig {
     /// HTTP server binding configuration.
     pub server: ServerConfig,
@@ -510,4 +632,27 @@ pub(crate) struct ControllerConfig {
     /// Notification delivery configuration (webhooks, etc.).
     #[serde(default)]
     pub notifications: NotificationsConfig,
+}
+
+impl ControllerConfig {
+    /// Validates cross-field constraints that serde cannot express.
+    ///
+    /// Currently this checks the `[server.auth]` table: when present it must
+    /// configure exactly one auth mode.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the configuration violates one of these constraints.
+    pub(crate) fn validate(&self) -> eyre::Result<()> {
+        if let Some(auth) = self.server.auth.as_ref() {
+            let mode = auth.mode()?;
+            eyre::ensure!(
+                !matches!(mode, AuthMode::None),
+                "[server.auth] is present but declares no mode table; \
+                 add exactly one of [server.auth.token], [server.auth.oidc], \
+                 or [server.auth.external]"
+            );
+        }
+        Ok(())
+    }
 }
